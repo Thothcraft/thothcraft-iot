@@ -301,7 +301,7 @@ export BTADDR_FOR_DEBUG ?= 1
 
 export POWERKEY_I2C_SWITCH ?=0
 
-export WL_DET ?= 1
+export WL_DET ?= 0
 
 export AUDIO_LOOPBACK ?= 0
 
