@@ -69,7 +69,7 @@ export AUDIO_ANC_FB_MC ?= 0
 export AUDIO_SECTION_SUPPT ?= 0
 export AUD_SECTION_STRUCT_VERSION ?= 2
 export AUDIO_ANC_FB_MC_HW ?=0
-export APP_ANC_KEY ?= 0
+export APP_ANC_KEY ?= 1
 export ANC_FB_CHECK ?= 1
 ##### ANC DEFINE END ######
 
@@ -366,9 +366,13 @@ KBUILD_CPPFLAGS += \
 
 KBUILD_CPPFLAGS += \
     -DAPP_AUDIO_BUFFER_SIZE=$(AUDIO_BUFFER_SIZE) \
-    -DCHARGER_PLUGINOUT_RESET=1 
-#    -D__A2DP_AVDTP_CP__ \
-    
+    -DCHARGER_PLUGINOUT_RESET=1 \
+ 
+
+ifeq ($(APP_ANC_KEY),1)
+KBUILD_CPPFLAGS += -D__BT_ANC_KEY__
+endif
+
 ifeq ($(BES_AUDIO_DEV_Main_Board_9v0),1)
 KBUILD_CPPFLAGS += -DBES_AUDIO_DEV_Main_Board_9v0
 endif
