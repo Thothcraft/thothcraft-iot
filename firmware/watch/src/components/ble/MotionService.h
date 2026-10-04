@@ -26,13 +26,17 @@ namespace Pinetime {
       NimbleController& nimble;
       Controllers::MotionController& motionController;
 
-      struct ble_gatt_chr_def characteristicDefinition[3];
+      struct ble_gatt_chr_def characteristicDefinition[4];
       struct ble_gatt_svc_def serviceDefinition[2];
 
       uint16_t stepCountHandle;
       uint16_t motionValuesHandle;
+      // thoth-fork: timestamped+sequenced raw-motion characteristic
+      uint16_t motionStampedHandle;
       std::atomic_bool stepCountNotificationEnabled {false};
       std::atomic_bool motionValuesNotificationEnabled {false};
+      std::atomic_bool motionStampedNotificationEnabled {false};
+      std::atomic<uint8_t> stampedSeq {0};
     };
   }
 }
