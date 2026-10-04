@@ -2,6 +2,8 @@
 #include "components/motion/MotionController.h"
 #include "components/ble/NimbleController.h"
 #include <nrf_log.h>
+#include <FreeRTOS.h>
+#include <task.h>
 
 using namespace Pinetime::Controllers;
 
@@ -20,6 +22,8 @@ namespace {
   constexpr ble_uuid128_t motionServiceUuid {BaseUuid()};
   constexpr ble_uuid128_t stepCountCharUuid {CharUuid(0x01, 0x00)};
   constexpr ble_uuid128_t motionValuesCharUuid {CharUuid(0x02, 0x00)};
+  // thoth-fork: 00030003 - x/y/z int16 + tick_ms uint32 + seq uint8
+  constexpr ble_uuid128_t motionStampedCharUuid {CharUuid(0x03, 0x00)};
 
   int MotionServiceCallback(uint16_t /*conn_handle*/, uint16_t attr_handle, struct ble_gatt_access_ctxt* ctxt, void* arg) {
     auto* motionService = static_cast<MotionService*>(arg);
@@ -41,6 +45,11 @@ MotionService::MotionService(NimbleController& nimble, Controllers::MotionContro
                                .arg = this,
                                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
                                .val_handle = &motionValuesHandle},
+                              {.uuid = &motionStampedCharUuid.u,
+                               .access_cb = MotionServiceCallback,
+                               .arg = this,
+                               .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                               .val_handle = &motionStampedHandle},
                               {0}},
     serviceDefinition {
       {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &motionServiceUuid.u, .characteristics = characteristicDefinition},
@@ -73,6 +82,22 @@ int MotionService::OnStepCountRequested(uint16_t attributeHandle, ble_gatt_acces
     int res = os_mbuf_append(context->om, buffer, 3 * sizeof(int16_t));
     return (res == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
   }
+  if (attributeHandle == motionStampedHandle) {
+    struct __attribute__((packed)) {
+      int16_t x;
+      int16_t y;
+      int16_t z;
+      uint32_t tickMs;
+      uint8_t seq;
+    } buffer = {motionController.X(),
+                motionController.Y(),
+                motionController.Z(),
+                static_cast<uint32_t>(xTaskGetTickCount()),
+                0};
+
+    int res = os_mbuf_append(context->om, &buffer, sizeof(buffer));
+    return (res == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+  }
   return 0;
 }
 
@@ -94,12 +119,9 @@ void MotionService::OnNewStepCountValue(uint32_t stepCount) {
 }
 
 void MotionService::OnNewMotionValues(int16_t x, int16_t y, int16_t z) {
-  if (!motionValuesNotificationEnabled) {
+  if (!motionValuesNotificationEnabled && !motionStampedNotificationEnabled) {
     return;
   }
-
-  int16_t buffer[3] = {x, y, z};
-  auto* om = ble_hs_mbuf_from_flat(buffer, 3 * sizeof(int16_t));
 
   uint16_t connectionHandle = nimble.connHandle();
 
@@ -107,7 +129,26 @@ void MotionService::OnNewMotionValues(int16_t x, int16_t y, int16_t z) {
     return;
   }
 
-  ble_gattc_notify_custom(connectionHandle, motionValuesHandle, om);
+  if (motionValuesNotificationEnabled) {
+    int16_t buffer[3] = {x, y, z};
+    auto* om = ble_hs_mbuf_from_flat(buffer, 3 * sizeof(int16_t));
+    ble_gattc_notify_custom(connectionHandle, motionValuesHandle, om);
+  }
+
+  // thoth-fork: timestamped+sequenced variant — tick = ms since boot
+  // (FreeRTOS tick is 1 kHz), seq lets the gateway detect dropped
+  // notifications without relying on value-change dedup.
+  if (motionStampedNotificationEnabled) {
+    struct __attribute__((packed)) {
+      int16_t x;
+      int16_t y;
+      int16_t z;
+      uint32_t tickMs;
+      uint8_t seq;
+    } buffer = {x, y, z, static_cast<uint32_t>(xTaskGetTickCount()), stampedSeq++};
+    auto* om = ble_hs_mbuf_from_flat(&buffer, sizeof(buffer));
+    ble_gattc_notify_custom(connectionHandle, motionStampedHandle, om);
+  }
 }
 
 void MotionService::SubscribeNotification(uint16_t attributeHandle) {
@@ -115,6 +156,8 @@ void MotionService::SubscribeNotification(uint16_t attributeHandle) {
     stepCountNotificationEnabled = true;
   } else if (attributeHandle == motionValuesHandle) {
     motionValuesNotificationEnabled = true;
+  } else if (attributeHandle == motionStampedHandle) {
+    motionStampedNotificationEnabled = true;
   }
 }
 
@@ -123,5 +166,7 @@ void MotionService::UnsubscribeNotification(uint16_t attributeHandle) {
     stepCountNotificationEnabled = false;
   } else if (attributeHandle == motionValuesHandle) {
     motionValuesNotificationEnabled = false;
+  } else if (attributeHandle == motionStampedHandle) {
+    motionStampedNotificationEnabled = false;
   }
 }
