@@ -49,7 +49,11 @@ void MotionController::Update(int16_t x, int16_t y, int16_t z, uint32_t nbSteps)
     service->OnNewStepCountValue(nbSteps);
   }
 
-  if (service != nullptr && (xHistory[0] != x || yHistory[0] != y || zHistory[0] != z)) {
+  // thoth-fork: dedup stays for the legacy char, but a stamped-char
+  // subscriber gets every tick — constant IMU stream even when the
+  // watch is still / display asleep.
+  if (service != nullptr &&
+      (xHistory[0] != x || yHistory[0] != y || zHistory[0] != z || service->StampedNotificationsEnabled())) {
     service->OnNewMotionValues(x, y, z);
   }
 
