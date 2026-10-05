@@ -19,6 +19,13 @@ namespace Pinetime {
       void OnNewStepCountValue(uint32_t stepCount);
       void OnNewMotionValues(int16_t x, int16_t y, int16_t z);
 
+      // thoth-fork: true while a central subscribes the timestamped char —
+      // MotionController uses this to keep emitting every tick even when
+      // x/y/z are unchanged (constant stream for the IMU gateway).
+      bool StampedNotificationsEnabled() const {
+        return motionStampedNotificationEnabled;
+      }
+
       void SubscribeNotification(uint16_t attributeHandle);
       void UnsubscribeNotification(uint16_t attributeHandle);
 
