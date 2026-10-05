@@ -27,6 +27,21 @@ Delta vs upstream is intentionally minimal and additive.
   notifications; `tick_ms` gives a device-side timestamp for Brain
   `SensorSampleV1` uplink.
 
+- **`src/components/ble/ScanService.{h,cpp}`** — new GATT service
+  `00040000-78fc-48fe-8e23-433b3a1942d0` ("neighbor scan"), a wrist-level
+  BLE observer for the fleet relation map:
+
+  | Char | UUID | Access | Payload |
+  |------|------|--------|---------|
+  | result | `00040001` | NOTIFY | `seq u8 | n u8 | n×(mac[6] rssi i8 nameLen u8 name[8])` |
+  | control | `00040002` | WRITE | `0x01` start duty-cycled scan / `0x00` stop |
+
+  A passive `ble_gap_disc` runs a 1.5 s window every 6 s (on by default);
+  each window's strongest ≤8 MACs are deduplicated and flushed as
+  notifications, 3 entries per packet. Scanning runs in every
+  SystemTaskState — the watch keeps observing with the screen off.
+  `NimbleController` gained the `scanService` member + subscribe routing.
+
 ## Not changed (deliberately)
 
 - System poll period stays 100 ms — it also drives the BLE service-discovery
@@ -43,5 +58,8 @@ docker run --rm -v ${PWD}:/sources infinitime/infinitime-build
 # → build/output/pinetime-mcuboot-app-dfu-1.16.99.zip
 ```
 
-Flash via the thoth-app "Firmware update" button (Nordic Secure DFU) or any
-DFU-capable companion app.
+Flash via the thoth-app "Firmware update" button — it drives the watch's
+own `00001530` legacy DFU service over the live BLE link (the app-side
+service writes the image to external flash, then mcuboot swaps it on
+reboot). The `nordic_dfu` package is NOT compatible with this service —
+it speaks Nordic Secure DFU, which the application image doesn't implement.
