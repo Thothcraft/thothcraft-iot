@@ -25,6 +25,7 @@
 #include "role.h"
 #include "scan_radio.h"
 #include "ble_adv.h"
+#include "zb_radio.h"
 
 #if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6
     #define CONFIG_WIFI_BAND_MODE   WIFI_BAND_MODE_2G_ONLY
@@ -313,7 +314,8 @@ void app_main()
 
     csi_role_t role = role_get();
     g_thoth_device_name =
-        role == CSI_ROLE_SEND ? "thoth-csi-tx" : "thoth-csi-rx";
+        role == CSI_ROLE_SEND ? "thoth-csi-tx" :
+        role == CSI_ROLE_ZB   ? "thoth-csi-zb" : "thoth-csi-rx";
 
     /* Serialized output queue must exist before any producer (CSI cb,
      * scan harvester, SELF_DATA) can queue a line. */
@@ -329,6 +331,8 @@ void app_main()
 
     if (role == CSI_ROLE_SEND) {
         sender_run();        /* never returns */
+    } else if (role == CSI_ROLE_ZB) {
+        zb_role_run();       /* never returns */
     } else {
         receiver_run();
     }

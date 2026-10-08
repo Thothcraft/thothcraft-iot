@@ -17,6 +17,7 @@ extern "C" {
 typedef enum {
     CSI_ROLE_RECV = 0,
     CSI_ROLE_SEND = 1,
+    CSI_ROLE_ZB   = 2,
 } csi_role_t;
 
 /* Role for this boot. NVS-first, Kconfig fallback. Never fails. */

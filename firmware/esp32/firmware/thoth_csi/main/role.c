@@ -9,6 +9,7 @@
 #include "nvs.h"
 
 #include "role.h"
+#include "zb_radio.h"   /* zb_console_cmd */
 
 static const char *TAG = "role";
 
@@ -16,7 +17,11 @@ const char *g_thoth_device_name = "thoth-csi-rx";
 
 const char *role_name(csi_role_t role)
 {
-    return role == CSI_ROLE_SEND ? "send" : "recv";
+    switch (role) {
+    case CSI_ROLE_SEND: return "send";
+    case CSI_ROLE_ZB:   return "zb";
+    default:            return "recv";
+    }
 }
 
 csi_role_t role_get(void)
@@ -24,6 +29,8 @@ csi_role_t role_get(void)
     csi_role_t role =
 #if CONFIG_THOTH_CSI_ROLE_SEND
         CSI_ROLE_SEND;
+#elif CONFIG_THOTH_CSI_ROLE_ZB
+        CSI_ROLE_ZB;
 #else
         CSI_ROLE_RECV;
 #endif
@@ -36,6 +43,8 @@ csi_role_t role_get(void)
                 role = CSI_ROLE_SEND;
             } else if (!strcmp(buf, "recv")) {
                 role = CSI_ROLE_RECV;
+            } else if (!strcmp(buf, "zb")) {
+                role = CSI_ROLE_ZB;
             }
         }
         nvs_close(h);
@@ -59,7 +68,7 @@ static void role_console_task(void *arg)
 {
     /* stdin is the console UART/USB-JTAG; getchar() is already cooked by
      * the console driver. Poll cheaply — role changes are rare. */
-    char line[24];
+    char line[224];
     size_t n = 0;
     for (;;) {
         int c = getchar();
@@ -75,7 +84,8 @@ static void role_console_task(void *arg)
                 const char *v = line + 5;
                 csi_role_t r =
                     !strcmp(v, "send") ? CSI_ROLE_SEND :
-                    !strcmp(v, "recv") ? CSI_ROLE_RECV : (csi_role_t)-1;
+                    !strcmp(v, "recv") ? CSI_ROLE_RECV :
+                    !strcmp(v, "zb")   ? CSI_ROLE_ZB   : (csi_role_t)-1;
                 if ((int)r >= 0) {
                     role_set(r);
                     printf("role=%s persisted — restarting\n",
@@ -84,8 +94,10 @@ static void role_console_task(void *arg)
                     vTaskDelay(pdMS_TO_TICKS(100));
                     esp_restart();
                 } else {
-                    printf("unknown role '%s' (send|recv)\n", v);
+                    printf("unknown role '%s' (send|recv|zb)\n", v);
                 }
+            } else if (zb_console_cmd(line)) {
+                /* handled by the zb radio console */
             }
             n = 0;
             continue;

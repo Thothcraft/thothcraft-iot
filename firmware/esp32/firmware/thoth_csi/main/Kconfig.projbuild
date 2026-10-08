@@ -12,6 +12,8 @@ menu "Thoth unified CSI node"
             bool "receiver — emits CSI_DATA/WIFI_DATA/BLE_DATA on UART"
         config THOTH_CSI_ROLE_SEND
             bool "transmitter — ESP-NOW probe broadcaster"
+        config THOTH_CSI_ROLE_ZB
+            bool "zigbee radio — raw 802.15.4 scan + broadcast on UART (ZB_DATA)"
     endchoice
 
     config THOTH_CSI_CHANNEL
