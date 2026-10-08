@@ -1,0 +1,29 @@
+name: firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        project: [csi_send, csi_recv]
+    container: espressif/idf:release-v5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ${{ matrix.project }}
+        run: |
+          . $IDF_PATH/export.sh
+          cd firmware/${{ matrix.project }}
+          idf.py set-target esp32c6 build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.project }}-firmware
+          path: |
+            firmware/${{ matrix.project }}/build/${{ matrix.project }}.bin
+            firmware/${{ matrix.project }}/build/bootloader/bootloader.bin
+            firmware/${{ matrix.project }}/build/partition_table/partition-table.bin
