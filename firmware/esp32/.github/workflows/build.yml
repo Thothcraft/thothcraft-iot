@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        project: [csi_send, csi_recv]
+        project: [thoth_csi]
     container: espressif/idf:release-v5.5
     steps:
       - uses: actions/checkout@v4

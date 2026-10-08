@@ -79,8 +79,9 @@ void scan_wifi_init(void);
  * Requires scan_output_init() first. */
 void scan_ble_init(void);
 
-/* Emit the SELF_DATA identity line (role, factory MAC, name). */
-void scan_emit_self(void);
+/* Emit the SELF_DATA identity line (role, factory MAC, name).
+ * `role` is the runtime role string ("send" | "recv"). */
+void scan_emit_self(const char *role);
 
 #ifdef __cplusplus
 }

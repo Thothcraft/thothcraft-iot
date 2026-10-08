@@ -1,5 +1,11 @@
 # Radio-scan extension (BLE + Wi-Fi metadata alongside CSI)
 
+> **Unified firmware note (2026-10-08):** `csi_send` and `csi_recv` are
+> merged into `firmware/thoth_csi` — one image, runtime role selection
+> (NVS `thoth/role`, serial `role=send|recv`, Kconfig default `recv`).
+> The section names below refer to the merged modules: "csi_recv changes"
+> live in the `recv` path, "csi_send changes" in the `send` path.
+
 Both firmwares were extended so every node in the CSI pair also produces
 radio-environment metadata. Goal: RSSI maps (Wi-Fi + BLE) time-aligned with
 CSI, plus self-identification so observers can anchor radios to

@@ -1,6 +1,7 @@
 /* ble_adv.c — NimBLE non-connectable advertiser for csi_send. */
 
 #include "ble_adv.h"
+#include "role.h"
 
 #include <string.h>
 
@@ -21,8 +22,8 @@ static void start_advertising(void)
 
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    fields.name = (uint8_t *)DEVICE_NAME;
-    fields.name_len = strlen(DEVICE_NAME);
+    fields.name = (uint8_t *)g_thoth_device_name;
+    fields.name_len = strlen(g_thoth_device_name);
     fields.name_is_complete = 1;
     fields.mfg_data = mfg;
     fields.mfg_data_len = 2 + strlen(OWNER_ID);

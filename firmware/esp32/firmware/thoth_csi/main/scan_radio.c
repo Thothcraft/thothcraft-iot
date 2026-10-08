@@ -12,6 +12,7 @@
  */
 
 #include "scan_radio.h"
+#include "role.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -121,15 +122,15 @@ void scan_output_init(void)
     configASSERT(started == pdPASS);
 }
 
-void scan_emit_self(void)
+void scan_emit_self(const char *role)
 {
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_BT);        /* factory base MAC — stable ID
                                            * (STA MAC is spoofed to the
                                            * shared 1a:00:... for ESP-NOW) */
     scan_logf("SELF_DATA,%s,%02x:%02x:%02x:%02x:%02x:%02x,\"%s\",\"%s\"",
-              DEVICE_ROLE, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
-              DEVICE_NAME, OWNER_ID);
+              role, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+              g_thoth_device_name, OWNER_ID);
 }
 
 /* ------------------------------------------------------------------ */

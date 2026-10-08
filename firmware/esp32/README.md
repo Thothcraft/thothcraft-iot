@@ -2,14 +2,26 @@
 
 ESP32-C6 firmware for the Thothcraft Wi-Fi sensing nodes.
 
-## Projects
+## Firmware
 
-| Project | Role | Output |
-|---------|------|--------|
-| `firmware/csi_send` | TX broadcaster — raw CSI frames + BLE/self stats injected into the air | UDP broadcast CSI stream on the sensing channel |
-| `firmware/csi_recv` | Serial receiver — feeds `whispy-sensor-csi` on the host | UART lines: `CSI_DATA`, `WIFI_DATA`, `BLE_DATA`, `SELF_DATA` |
+**One unified image** — `firmware/thoth_csi` — serves both CSI roles. The
+role is resolved at boot from NVS (`thoth/role`), falling back to the
+Kconfig `THOTH_CSI_ROLE_*` default (`recv`).
 
-Radio-scan extension (Wi-Fi scan + BLE advert + radio env telemetry): `docs/SCAN_EXTENSION.md`.
+| Role | Behavior |
+|------|----------|
+| `send` | ESP-NOW probe broadcaster (1a:00:00:00:00:00 → broadcast, configured rate) + `thoth-csi-tx` BLE beacon |
+| `recv` | CSI capture → UART `CSI_DATA` + radio-env scan `WIFI_DATA`/`BLE_DATA`/`SELF_DATA` + `thoth-csi-rx` BLE beacon — feeds `whispy-sensor-csi` |
+
+**Role flip without reflash** — serial console (921600 baud):
+
+```
+role=send     # persist + reboot as transmitter
+role=recv     # persist + reboot as receiver
+role?         # print current role
+```
+
+Radio-scan extension details: `docs/SCAN_EXTENSION.md`.
 
 ## Build
 
@@ -18,14 +30,14 @@ Requires ESP-IDF **v5.5** (`C:\Users\ggad\esp\esp-idf` on the Windows dev box).
 ```powershell
 # Windows (PowerShell)
 & C:\Users\ggad\esp\esp-idf\export.ps1
-cd firmware\csi_send   # or firmware\csi_recv
+cd firmware\thoth_csi
 idf.py set-target esp32c6 build
 ```
 
 ```bash
 # Linux/macOS
 . ~/esp/esp-idf/export.sh
-cd firmware/csi_recv
+cd firmware/thoth_csi
 idf.py set-target esp32c6 build
 ```
 
@@ -35,7 +47,7 @@ Requires `esptool` (`pip install esptool`). Flash from the project `build/`
 dir with `idf.py -p <PORT> flash`, or use the checked-in prebuilt images:
 
 ```powershell
-python flash.py --port COM10 --image csi_send
+python flash.py --port COM10    # flashes thoth_csi
 ```
 
 Offsets (ESP32-C6, 2MB flash, DIO @ 80MHz):
@@ -46,8 +58,9 @@ Offsets (ESP32-C6, 2MB flash, DIO @ 80MHz):
 | `0xa000` | `partition-table.bin` |
 | `0x20000` | `<project>.bin` |
 
-`prebuilt/<project>/` carries the last verified images (built 2026-10-06,
-IDF v5.5, radio-scan extension included).
+`prebuilt/thoth_csi/` carries the last verified image (built 2026-10-08,
+IDF v5.5, radio-scan extension included). Defaults to `recv` — send
+`role=send` over the console to make a broadcaster.
 
 ## Host side
 

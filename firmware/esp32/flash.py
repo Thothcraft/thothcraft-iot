@@ -14,15 +14,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 IMAGES = {
-    "csi_send": "csi_send.bin",
-    "csi_recv": "csi_recv.bin",
+    "thoth_csi": "thoth_csi.bin",
 }
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", required=True, help="serial port, e.g. COM10 or /dev/ttyACM0")
-    ap.add_argument("--image", required=True, choices=sorted(IMAGES))
+    ap.add_argument("--image", default="thoth_csi", choices=sorted(IMAGES))
     ap.add_argument("--build-dir", default=None,
                     help="project build/ dir; defaults to prebuilt/<image>")
     args = ap.parse_args()
