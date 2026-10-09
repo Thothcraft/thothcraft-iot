@@ -10,10 +10,11 @@
 
 #include "role.h"
 #include "zb_radio.h"   /* zb_console_cmd */
+#include "net_dash.h"   /* net_console_cmd */
 
 static const char *TAG = "role";
 
-const char *g_thoth_device_name = "thoth-csi-rx";
+const char *g_thoth_device_name = "thoth-esp32";
 
 const char *role_name(csi_role_t role)
 {
@@ -96,6 +97,8 @@ static void role_console_task(void *arg)
                 } else {
                     printf("unknown role '%s' (send|recv|zb)\n", v);
                 }
+            } else if (net_console_cmd(line)) {
+                /* name= / wifi= / sweep= / chans= */
             } else if (zb_console_cmd(line)) {
                 /* handled by the zb radio console */
             }

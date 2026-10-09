@@ -48,7 +48,7 @@ extern "C" {
 #define DEVICE_ROLE             "rx"
 #endif
 #ifndef DEVICE_NAME
-#define DEVICE_NAME             "thoth-csi-rx"
+#define DEVICE_NAME             "thoth-esp32"
 #endif
 #ifndef OWNER_ID
 #define OWNER_ID                "gad21"

@@ -34,4 +34,23 @@ menu "Thoth unified CSI node"
             100 and measure receiver output_dropped/queue_depth before
             increasing the load. Requested rate, not guaranteed.
 
+    config THOTH_CSI_SWEEP
+        bool "Sweep CSI across Wi-Fi channels (when not joined to an AP)"
+        default y
+        help
+            The sender hops THOTH_CSI_SWEEP_CHANNELS, dwelling
+            THOTH_CSI_SWEEP_DWELL_MS on each; every probe announces the
+            next channel + time left so receivers hop in lockstep.
+            Runtime override: console `sweep=0|1`. A board joined to an
+            AP (wifi=...) stays on the AP channel.
+
+    config THOTH_CSI_SWEEP_CHANNELS
+        string "Sweep channel list"
+        default "1,6,11"
+
+    config THOTH_CSI_SWEEP_DWELL_MS
+        int "Dwell per channel (ms)"
+        range 100 10000
+        default 500
+
 endmenu

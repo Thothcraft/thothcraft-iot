@@ -28,7 +28,7 @@ const char *role_name(csi_role_t role);
 /* Persist a role. Caller decides when to esp_restart(). */
 void role_set(csi_role_t role);
 
-/* Active device name for this boot ("thoth-csi-tx"/"thoth-csi-rx").
+/* Active device name for this boot ("thoth-<name>", role-independent).
  * Set by app_main before BLE/scan modules read it. */
 extern const char *g_thoth_device_name;
 

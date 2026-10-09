@@ -13,6 +13,7 @@
 
 #include "scan_radio.h"
 #include "role.h"
+#include "net_dash.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -267,6 +268,8 @@ static void sweep_task(void *arg)
         uint8_t ch = s_channels[idx];
         idx = (idx + 1) % (int)(sizeof(s_channels));
         if (ch == CSI_HOME_CHANNEL) continue;   /* already home */
+        /* CSI follower owns the channel / associated STA can't hop. */
+        if (g_csi_sweep || net_wifi_configured()) continue;
         esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
         vTaskDelay(pdMS_TO_TICKS(SCAN_DWELL_MS));
         esp_wifi_set_channel(CSI_HOME_CHANNEL, WIFI_SECOND_CHAN_NONE);

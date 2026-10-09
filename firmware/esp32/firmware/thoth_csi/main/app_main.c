@@ -21,11 +21,15 @@
 #include "esp_wifi.h"
 #include "esp_netif.h"
 #include "esp_now.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "role.h"
 #include "scan_radio.h"
 #include "ble_adv.h"
 #include "zb_radio.h"
+#include "net_dash.h"
 
 #if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6
     #define CONFIG_WIFI_BAND_MODE   WIFI_BAND_MODE_2G_ONLY
@@ -48,14 +52,28 @@
 static const uint8_t CONFIG_CSI_SEND_MAC[] = {0x1a, 0x00, 0x00, 0x00, 0x00, 0x00};
 static const char *TAG = "thoth_csi";
 
+/* ESP-NOW probe payload. Every probe announces the sweep schedule so
+ * receivers hop in lockstep: hop to `next_ch` in `remain_ms`. A non-
+ * sweeping sender announces next_ch == ch and remain_ms == 0xFFFF. */
+typedef struct __attribute__((packed)) {
+    uint32_t count;
+    uint8_t  magic[2];          /* 'T','C' */
+    uint8_t  ch;
+    uint8_t  next_ch;
+    uint16_t remain_ms;
+} csi_probe_t;
+
+static inline int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+
 /* --------------------------------------------------------------------
  * Shared Wi-Fi init — identical for both roles: STA, fixed sensing
  * channel, HT20, no PS, shared 1a:00:.. ESP-NOW identity MAC.
  * ------------------------------------------------------------------ */
-static void wifi_init()
+static void wifi_init(csi_role_t role)
 {
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(esp_netif_init());
+    esp_netif_create_default_wifi_sta();   /* DHCP for the optional AP link */
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
@@ -92,7 +110,12 @@ static void wifi_init()
         ESP_ERROR_CHECK(esp_wifi_set_channel(CONFIG_THOTH_CSI_CHANNEL, WIFI_SECOND_CHAN_BELOW));
     }
 #endif
-    ESP_ERROR_CHECK(esp_wifi_set_mac(WIFI_IF_STA, CONFIG_CSI_SEND_MAC));
+    g_csi_channel = CONFIG_THOTH_CSI_CHANNEL;
+    /* Only the sender wears the shared ESP-NOW identity MAC; receivers
+     * keep their factory MAC so several can join the same AP. */
+    if (role == CSI_ROLE_SEND) {
+        ESP_ERROR_CHECK(esp_wifi_set_mac(WIFI_IF_STA, CONFIG_CSI_SEND_MAC));
+    }
 }
 
 /* --------------------------------------------------------------------
@@ -117,27 +140,59 @@ static void wifi_esp_now_init(esp_now_peer_info_t peer)
 static void sender_run(void)
 {
     esp_now_peer_info_t peer = {
-        .channel   = CONFIG_THOTH_CSI_CHANNEL,
+        .channel   = 0,             /* current channel — follows hops */
         .ifidx     = WIFI_IF_STA,
         .encrypt   = false,
         .peer_addr = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
     };
     wifi_esp_now_init(peer);
 
-    /* BLE identity beacon ("thoth-csi-tx" + owner tag). */
+    /* BLE identity beacon ("thoth-<name>" + owner tag). */
     ble_adv_init();
 
-    ESP_LOGI(TAG, "================ CSI SEND ================");
-    ESP_LOGI(TAG, "wifi_channel: %d, send_frequency: %d, mac: " MACSTR,
-             CONFIG_THOTH_CSI_CHANNEL, CONFIG_SEND_FREQUENCY,
-             MAC2STR(CONFIG_CSI_SEND_MAC));
+    uint8_t chans[14];
+    int nch = 0;
+    if (g_csi_sweep) {
+        nch = net_sweep_channels(chans, 14);
+        if (nch < 2) g_csi_sweep = false;
+    }
+    int idx = 0;
+    uint8_t ch = CONFIG_THOTH_CSI_CHANNEL;
+    if (g_csi_sweep) {
+        ch = chans[0];
+        esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+    }
+    int64_t dwell_end = now_ms() + CONFIG_THOTH_CSI_SWEEP_DWELL_MS;
 
+    ESP_LOGI(TAG, "================ CSI SEND ================");
+    ESP_LOGI(TAG, "wifi_channel: %d, sweep: %d (%d ch, %d ms), send_frequency: %d, mac: " MACSTR,
+             ch, g_csi_sweep, nch, CONFIG_THOTH_CSI_SWEEP_DWELL_MS,
+             CONFIG_SEND_FREQUENCY, MAC2STR(CONFIG_CSI_SEND_MAC));
+
+    csi_probe_t probe = {.magic = {'T', 'C'}};
     for (uint32_t count = 0; ;++count) {
-        esp_err_t ret = esp_now_send(peer.peer_addr, (const uint8_t *)&count, sizeof(count));
+        int64_t now = now_ms();
+        if (g_csi_sweep && now >= dwell_end) {
+            idx = (idx + 1) % nch;
+            ch = chans[idx];
+            esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+            dwell_end = now + CONFIG_THOTH_CSI_SWEEP_DWELL_MS;
+        } else if (!g_csi_sweep && (count % 100) == 0) {
+            wifi_second_chan_t sc;
+            esp_wifi_get_channel(&ch, &sc);   /* AP channel when joined */
+        }
+        probe.count = count;
+        probe.ch = ch;
+        probe.next_ch = g_csi_sweep ? chans[(idx + 1) % nch] : ch;
+        probe.remain_ms = g_csi_sweep ? (uint16_t)(dwell_end - now) : 0xFFFF;
+        esp_err_t ret = esp_now_send(peer.peer_addr, (const uint8_t *)&probe, sizeof(probe));
         if (ret != ESP_OK) {
             ESP_LOGW(TAG, "free_heap: %ld <%s> ESP-NOW send error",
                      esp_get_free_heap_size(), esp_err_to_name(ret));
+        } else {
+            g_csi_frames++;
         }
+        g_csi_channel = ch;
         usleep(1000 * 1000 / CONFIG_SEND_FREQUENCY);
     }
 }
@@ -211,6 +266,8 @@ static void wifi_csi_rx_cb(void *ctx, wifi_csi_info_t *info)
     uint32_t rx_id = info->rx_ctrl.timestamp;
 
     const wifi_pkt_rx_ctrl_t *rx_ctrl = &info->rx_ctrl;
+    g_csi_frames++;
+    g_csi_channel = rx_ctrl->channel;
 #if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6
     if (!s_count) {
         ESP_LOGI(TAG, "================ CSI RECV ================");
@@ -291,9 +348,74 @@ static void wifi_csi_init()
     ESP_ERROR_CHECK(esp_wifi_set_csi(true));
 }
 
+/* --------------------------------------------------------------------
+ * Receiver channel follower — tracks the sender's announced schedule.
+ * ------------------------------------------------------------------ */
+#define FOLLOW_LOST_MS   1500   /* no probe this long -> hunt */
+#define FOLLOW_HUNT_MS   250    /* hunt dwell per channel */
+
+static volatile uint8_t s_follow_next;
+static volatile int64_t s_follow_at;      /* 0 = no hop scheduled */
+static volatile int64_t s_last_probe_ms;
+
+static void espnow_rx_cb(const esp_now_recv_info_t *info,
+                         const uint8_t *data, int len)
+{
+    if (!info || memcmp(info->src_addr, CONFIG_CSI_SEND_MAC, 6)) return;
+    if (len < (int)sizeof(csi_probe_t)) return;
+    const csi_probe_t *p = (const csi_probe_t *)data;
+    if (p->magic[0] != 'T' || p->magic[1] != 'C') return;
+    int64_t now = now_ms();
+    s_last_probe_ms = now;
+    if (p->next_ch != p->ch && p->remain_ms != 0xFFFF) {
+        s_follow_next = p->next_ch;
+        s_follow_at = now + p->remain_ms;
+    } else {
+        s_follow_at = 0;            /* sender parked — stay put */
+    }
+}
+
+static void follower_task(void *arg)
+{
+    uint8_t cur = CONFIG_THOTH_CSI_CHANNEL;
+    uint8_t hunt = cur;
+    int64_t hunt_next = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+        int64_t now = now_ms();
+        int64_t at = s_follow_at;
+        if (at && now >= at) {
+            s_follow_at = 0;
+            if (s_follow_next != cur) {
+                cur = s_follow_next;
+                esp_wifi_set_channel(cur, WIFI_SECOND_CHAN_NONE);
+            }
+            continue;
+        }
+        if (now - s_last_probe_ms > FOLLOW_LOST_MS && now >= hunt_next) {
+            hunt = hunt % 13 + 1;
+            cur = hunt;
+            esp_wifi_set_channel(cur, WIFI_SECOND_CHAN_NONE);
+            hunt_next = now + FOLLOW_HUNT_MS;
+        }
+    }
+}
+
 static void receiver_run(void)
 {
     wifi_csi_init();
+
+    /* Joined to an AP: channel is the AP's, no following. Otherwise
+     * follow the sender's hop schedule (also finds a parked sender). */
+    if (!net_wifi_configured()) {
+        g_csi_sweep = true;
+        if (esp_now_init() == ESP_OK) {
+            esp_now_register_recv_cb(espnow_rx_cb);
+            xTaskCreate(follower_task, "ch_follow", 2560, NULL, 6, NULL);
+        } else {
+            g_csi_sweep = false;
+        }
+    }
 
     /* Radio-environment metadata. The output queue is already running
      * (scan_output_init in app_main) so producers can start directly.
@@ -313,21 +435,25 @@ void app_main()
     ESP_ERROR_CHECK(ret);
 
     csi_role_t role = role_get();
-    g_thoth_device_name =
-        role == CSI_ROLE_SEND ? "thoth-csi-tx" :
-        role == CSI_ROLE_ZB   ? "thoth-csi-zb" : "thoth-csi-rx";
+    /* One name per board, independent of role: thoth-<name>. */
+    net_name_init();
+    g_csi_sweep = role == CSI_ROLE_SEND && net_sweep_enabled()
+                  && !net_wifi_configured();
 
     /* Serialized output queue must exist before any producer (CSI cb,
      * scan harvester, SELF_DATA) can queue a line. */
     scan_output_init();
 
-    wifi_init();
+    wifi_init(role);
 
     /* Serial role console is live in both roles. */
     role_console_start();
 
     /* Identity line first — hosts anchor radios before data flows. */
     scan_emit_self(role_name(role));
+
+    /* Optional AP uplink: dashboard http://thoth-<name>.local:5000. */
+    net_dash_start(role_name(role));
 
     if (role == CSI_ROLE_SEND) {
         sender_run();        /* never returns */

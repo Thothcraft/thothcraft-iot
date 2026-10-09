@@ -1,6 +1,6 @@
 /* ble_adv.h — identity BLE beacon for csi_send.
  *
- * Advertises the CSI transmitter as "thoth-csi-tx" (non-connectable,
+ * Advertises the CSI transmitter as "thoth-<name>" (non-connectable,
  * ~1 s interval) with a manufacturer payload (company 0xFFFF + OWNER_ID)
  * so scanning devices can attach the radio to a person/role. Costs a
  * ~1 ms airtime burst per advert — negligible vs the 1 kHz ESP-NOW duty.
@@ -12,7 +12,7 @@ extern "C" {
 #endif
 
 #ifndef DEVICE_NAME
-#define DEVICE_NAME  "thoth-csi-tx"
+#define DEVICE_NAME  "thoth-esp32"
 #endif
 #ifndef OWNER_ID
 #define OWNER_ID     "gad21"
