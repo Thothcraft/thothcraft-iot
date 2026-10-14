@@ -45,7 +45,12 @@ int net_sweep_channels(uint8_t *out, int max);
  * Requires wifi started. `role` is the runtime role string. */
 void net_dash_start(const char *role);
 
-/* Console hook: handles name=/wifi=/wifi?/sweep=. True when consumed. */
+/* BSSID of the joined AP, NULL while unassociated. The CSI filter
+ * accepts these source MACs so AP traffic yields CSI_DATA frames. */
+const uint8_t *net_ap_addr(void);
+
+/* Console hook: handles name=/wifi=/wifi?/sweep=/ping=. True when
+ * consumed. */
 bool net_console_cmd(const char *line);
 
 #ifdef __cplusplus

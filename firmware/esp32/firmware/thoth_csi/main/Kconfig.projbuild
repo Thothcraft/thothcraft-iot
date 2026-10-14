@@ -53,4 +53,14 @@ menu "Thoth unified CSI node"
         range 100 10000
         default 500
 
+    config THOTH_CSI_PING_HZ
+        int "Gateway ping rate while joined to an AP (Hz)"
+        range 0 200
+        default 50
+        help
+            When the board has wifi= credentials and joins the AP, it
+            pings the gateway at this rate; every reply lands in the CSI
+            callback (the AP's BSSID passes the CSI filter). Runtime
+            override: console `ping=<hz>` (0 disables, persists).
+
 endmenu

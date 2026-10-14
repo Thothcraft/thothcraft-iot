@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 
 #include "net_dash.h"
+#include "ping_traffic.h"
 #include "role.h"
 #include "scan_radio.h"
 
@@ -32,8 +33,18 @@ static char s_role[8]  = "recv";
 static char s_ssid[33];
 static char s_ip[16];
 static int  s_wifi_cfg = -1;          /* -1 unknown, 0 no, 1 yes */
+static uint8_t s_ap_bssid[6];          /* zeroed while unassociated */
 static httpd_handle_t s_httpd;
 static bool s_mdns_up;
+
+/* BSSID of the joined AP — the CSI filter accepts its frames so AP
+ * traffic (beacons, ping replies) produces CSI_DATA. Zero MAC while
+ * unassociated (the filter then only matches the send-role MAC). */
+const uint8_t *net_ap_addr(void)
+{
+    static const uint8_t zero[6] = {0};
+    return memcmp(s_ap_bssid, zero, 6) ? s_ap_bssid : NULL;
+}
 
 /* -- NVS helpers ------------------------------------------------------- */
 
@@ -174,12 +185,14 @@ static esp_err_t status_get(httpd_req_t *r)
         "\"firmware\":\"thoth_csi\",\"role\":\"%s\",\"mac\":\"" MACSTR "\","
         "\"ip\":\"%s\",\"port\":%d,\"channel\":%u,\"sweep\":%s,"
         "\"csi_frames\":%lu,\"uptime_s\":%lld,\"free_heap\":%lu,"
-        "\"ap_rssi\":%d}",
+        "\"ap_rssi\":%d,\"ping_hz\":%lu,\"ping_sent\":%lu}",
         s_name, s_name, s_role, MAC2STR(mac), s_ip, THOTH_HTTP_PORT,
         (unsigned)g_csi_channel, g_csi_sweep ? "true" : "false",
         (unsigned long)g_csi_frames,
         (long long)(esp_timer_get_time() / 1000000),
-        (unsigned long)esp_get_free_heap_size(), rssi);
+        (unsigned long)esp_get_free_heap_size(), rssi,
+        (unsigned long)ping_traffic_rate(),
+        (unsigned long)ping_traffic_sent());
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", "*");
     return httpd_resp_send(r, buf, n);
@@ -229,16 +242,23 @@ static void on_net_event(void *arg, esp_event_base_t base, int32_t id,
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         s_ip[0] = '\0';
+        memset(s_ap_bssid, 0, sizeof(s_ap_bssid));
+        ping_traffic_stop();
         vTaskDelay(pdMS_TO_TICKS(1000));
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
+        wifi_ap_record_t ap;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+            memcpy(s_ap_bssid, ap.bssid, sizeof(s_ap_bssid));
+        }
         uint8_t ch = 0;
         wifi_second_chan_t sc;
         if (esp_wifi_get_channel(&ch, &sc) == ESP_OK) g_csi_channel = ch;
         http_up();
         mdns_up();
+        ping_traffic_start();
         /* Hosts surface the hostname/IP on the device card. */
         scan_logf("NET_DATA,%s,%s.local,%d,%u", s_ip, s_name,
                   THOTH_HTTP_PORT, (unsigned)ch);
@@ -316,6 +336,17 @@ bool net_console_cmd(const char *line)
         nvs_put_str("chans", line + 6);
         printf("chans persisted — restarting\n");
         restart_soon();
+        return true;
+    }
+    if (!strncmp(line, "ping=", 5)) {
+        ping_traffic_set_rate((uint32_t)strtoul(line + 5, NULL, 10));
+        return true;
+    }
+    if (!strcmp(line, "ping?")) {
+        printf("ping_hz=%lu active=%d sent=%lu\n",
+               (unsigned long)ping_traffic_rate(),
+               (int)ping_traffic_active(),
+               (unsigned long)ping_traffic_sent());
         return true;
     }
     if (!strcmp(line, "sweep?")) {

@@ -239,7 +239,12 @@ static void wifi_csi_rx_cb(void *ctx, wifi_csi_info_t *info)
         return;
     }
 
-    if (memcmp(info->mac, CONFIG_CSI_SEND_MAC, 6)) {
+    /* ESP-NOW probes wear the shared send MAC; when the board is joined
+     * to an AP the real path (beacons + ping replies) is the AP's BSSID —
+     * accept both so router traffic produces CSI_DATA too. */
+    const uint8_t *ap = net_ap_addr();
+    if (memcmp(info->mac, CONFIG_CSI_SEND_MAC, 6) &&
+        !(ap && !memcmp(info->mac, ap, 6))) {
         return;
     }
 
