@@ -129,9 +129,14 @@ void scan_emit_self(const char *role)
     esp_read_mac(mac, ESP_MAC_BT);        /* factory base MAC — stable ID
                                            * (STA MAC is spoofed to the
                                            * shared 1a:00:... for ESP-NOW) */
-    scan_logf("SELF_DATA,%s,%02x:%02x:%02x:%02x:%02x:%02x,\"%s\",\"%s\"",
+    const char *ssid = net_ssid();
+    const char *ip = net_ip();
+    scan_logf("SELF_DATA,%s,%02x:%02x:%02x:%02x:%02x:%02x,\"%s\",\"%s\","
+              "\"%s\",\"%s\"",
               role, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
-              g_thoth_device_name, OWNER_ID);
+              g_thoth_device_name, OWNER_ID,
+              (ssid && ssid[0]) ? ssid : "-",
+              (ip && ip[0]) ? ip : "-");
 }
 
 /* ------------------------------------------------------------------ */

@@ -34,6 +34,12 @@ void net_name_init(void);
 /* Stored STA credentials exist (board will associate). */
 bool net_wifi_configured(void);
 
+/* Stored SSID ("" when none) and current STA IPv4 ("" while
+ * unassociated) — surfaced on the serial SELF_DATA identity line so
+ * hosts can see "board not on Wi-Fi" without probing. */
+const char *net_ssid(void);
+const char *net_ip(void);
+
 /* Sweep requested in NVS/Kconfig (caller also gates on !associated). */
 bool net_sweep_enabled(void);
 

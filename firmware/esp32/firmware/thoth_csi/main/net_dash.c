@@ -102,6 +102,19 @@ bool net_wifi_configured(void)
     return s_wifi_cfg == 1;
 }
 
+/* Stored SSID ("" when none) — lazy NVS load via net_wifi_configured. */
+const char *net_ssid(void)
+{
+    (void)net_wifi_configured();
+    return s_ssid;
+}
+
+/* Current STA IPv4 ("" while unassociated). */
+const char *net_ip(void)
+{
+    return s_ip;
+}
+
 bool net_sweep_enabled(void)
 {
     char v[4] = {0};
@@ -244,6 +257,7 @@ static void on_net_event(void *arg, esp_event_base_t base, int32_t id,
         s_ip[0] = '\0';
         memset(s_ap_bssid, 0, sizeof(s_ap_bssid));
         ping_traffic_stop();
+        scan_emit_self(s_role);   /* propagate "wifi dropped" upstream */
         vTaskDelay(pdMS_TO_TICKS(1000));
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -262,6 +276,7 @@ static void on_net_event(void *arg, esp_event_base_t base, int32_t id,
         /* Hosts surface the hostname/IP on the device card. */
         scan_logf("NET_DATA,%s,%s.local,%d,%u", s_ip, s_name,
                   THOTH_HTTP_PORT, (unsigned)ch);
+        scan_emit_self(s_role);   /* self line now carries ssid+ip */
         ESP_LOGI(TAG, "dashboard http://%s.local:%d (%s)", s_name,
                  THOTH_HTTP_PORT, s_ip);
     }
