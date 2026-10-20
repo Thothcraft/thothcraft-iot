@@ -11,3 +11,7 @@ Thumbs.db
 # Python helpers
 __pycache__/
 *.pyc
+
+# build artifacts
+firmware/thoth_csi/build_win/
+flash_out.txt

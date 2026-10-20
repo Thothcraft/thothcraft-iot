@@ -72,13 +72,47 @@ static uint32_t nvs_hz(void)
     return hz;
 }
 
+/* Minimal DNS query ("aaa.com" A?) — gateways run a DNS forwarder on
+ * :53 and reply 1:1 at full rate, unlike ICMP port-unreachable which
+ * routers rate-limit (~1-2/s). Every reply is an AP→STA frame that
+ * lands in the CSI callback. */
+static uint8_t s_dns[] = {
+    0x12,0x34, 0x01,0x00, 0x00,0x01, 0x00,0x00, 0x00,0x00, 0x00,0x00,
+    0x03,'a','a','a', 0x03,'c','o','m', 0x00,
+    0x00,0x01, 0x00,0x01
+};
+
+static uint16_t icmp_csum(const uint8_t *p, size_t len)
+{
+    uint32_t acc = 0;
+    while (len > 1) { acc += (uint16_t)(p[0] << 8 | p[1]); p += 2; len -= 2; }
+    if (len) acc += (uint16_t)(p[0] << 8);
+    while (acc >> 16) acc = (acc & 0xFFFF) + (acc >> 16);
+    return htons((uint16_t)~acc);
+}
+
+/* ICMP echo request — second downlink stimulus; echo replies are not
+ * rate-limited the way unreachables are. SOCK_RAW is best-effort: if
+ * lwIP raw is unavailable the DNS probes still carry the load. */
+static int icmp_echo(int fd, const struct sockaddr_in *gw, uint16_t seq)
+{
+    uint8_t pkt[24] = {0};
+    pkt[0] = 8;                         /* echo request */
+    pkt[4] = 0x54; pkt[5] = 0x48;       /* id 'TH' */
+    pkt[6] = (uint8_t)(seq >> 8); pkt[7] = (uint8_t)seq;
+    uint16_t cs = icmp_csum(pkt, sizeof(pkt));
+    pkt[2] = (uint8_t)(cs >> 8); pkt[3] = (uint8_t)cs;
+    return sendto(fd, pkt, sizeof(pkt), 0,
+                  (const struct sockaddr *)gw, sizeof(*gw));
+}
+
 static void ping_task(void *arg)
 {
     esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     esp_netif_ip_info_t ip;
     struct sockaddr_in gw = {
         .sin_family = AF_INET,
-        .sin_port = htons(9),            /* discard port — always closed */
+        .sin_port = htons(53),          /* gateway DNS — replies 1:1 */
     };
     if (!sta ||
         esp_netif_get_ip_info(sta, &ip) != ESP_OK || !ip.gw.addr) {
@@ -97,32 +131,40 @@ static void ping_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    /* Never block on RX — the ICMP replies we elicit are for the RF
+    /* Never block on RX — the replies we elicit are for the RF
      * front-end (CSI), the socket itself can drop them. */
     int rxbuf = 0;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rxbuf, sizeof(rxbuf));
     struct timeval to = {.tv_sec = 0, .tv_usec = 1000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &to, sizeof(to));
 
+    int rfd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+    uint8_t drain[64];
+
     s_up = true;
-    uint8_t payload[24];
-    memset(payload, 'T', sizeof(payload));
-    ESP_LOGI(TAG, "gateway %s @ %lu Hz", ip4addr_ntoa((const ip4_addr_t *)&gw.sin_addr.s_addr),
-             (unsigned long)s_hz);
+    uint16_t seq = 0;
+    ESP_LOGI(TAG, "gateway %s @ %lu Hz (dns%s)",
+             ip4addr_ntoa((const ip4_addr_t *)&gw.sin_addr.s_addr),
+             (unsigned long)s_hz, rfd >= 0 ? "+icmp" : "");
     while (s_up) {
         if (!s_hz) {                    /* ping=0 — idle, keep link only */
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
-        sendto(fd, payload, sizeof(payload), 0,
+        s_dns[0] = (uint8_t)(seq >> 8); s_dns[1] = (uint8_t)seq;
+        sendto(fd, s_dns, sizeof(s_dns), 0,
                (struct sockaddr *)&gw, sizeof(gw));
+        if (rfd >= 0) icmp_echo(rfd, &gw, seq);
         s_sent++;
-        recv(fd, payload, sizeof(payload), MSG_DONTWAIT); /* drain any reply */
+        recv(fd, drain, sizeof(drain), MSG_DONTWAIT); /* drain any reply */
+        if (rfd >= 0) recv(rfd, drain, sizeof(drain), MSG_DONTWAIT);
+        seq++;
         uint32_t hz = s_hz;
         uint32_t ms = 1000 / (hz ? hz : 1);
         vTaskDelay(pdMS_TO_TICKS(ms < 1 ? 1 : ms));
     }
     close(fd);
+    if (rfd >= 0) close(rfd);
     s_task = NULL;
     vTaskDelete(NULL);
 }

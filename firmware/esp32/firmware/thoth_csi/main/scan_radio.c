@@ -44,6 +44,16 @@ static QueueHandle_t s_line_q;
 static uint32_t s_output_dropped;
 static uint32_t s_csi_enqueued;
 
+/* The record is ~1.3KB — putting it on the caller's stack overflowed
+ * the Wi-Fi driver task (CSI/promiscuous callbacks) and sys_evt
+ * (scan_logf from the event handler): both died as stack-protection
+ * faults once CSI traffic started. Static records + a spinlock keep
+ * enqueue atomic with no per-call stack cost; the queue copies by
+ * value anyway. */
+static output_record_t s_csi_record;
+static output_record_t s_line_record;
+static portMUX_TYPE s_line_lock = portMUX_INITIALIZER_UNLOCKED;
+
 static void count_output_drop(void)
 {
     __atomic_fetch_add(&s_output_dropped, 1, __ATOMIC_RELAXED);
@@ -57,11 +67,15 @@ bool scan_csi_log(const char *header, const int8_t *iq, uint16_t len,
         count_output_drop();
         return false;
     }
-    output_record_t record = {.is_csi = true, .len = len,
-                              .first_word_invalid = first_word_invalid};
-    strcpy(record.header, header);
-    memcpy(record.iq, iq, len);
-    if (xQueueSend(s_line_q, &record, 0) != pdTRUE) {
+    taskENTER_CRITICAL(&s_line_lock);
+    s_csi_record.is_csi = true;
+    s_csi_record.len = len;
+    s_csi_record.first_word_invalid = first_word_invalid;
+    strcpy(s_csi_record.header, header);
+    memcpy(s_csi_record.iq, iq, len);
+    bool ok = xQueueSend(s_line_q, &s_csi_record, 0) == pdTRUE;
+    taskEXIT_CRITICAL(&s_line_lock);
+    if (!ok) {
         count_output_drop();
         return false;
     }
@@ -76,13 +90,17 @@ bool scan_csi_log(const char *header, const int8_t *iq, uint16_t len,
 void scan_logf(const char *fmt, ...)
 {
     if (!s_line_q) { count_output_drop(); return; }
-    output_record_t record = {0};
     va_list ap;
     va_start(ap, fmt);
-    int size = vsnprintf(record.header, sizeof(record.header), fmt, ap);
+    taskENTER_CRITICAL(&s_line_lock);
+    s_line_record = (output_record_t){0};
+    int size = vsnprintf(s_line_record.header,
+                         sizeof(s_line_record.header), fmt, ap);
     va_end(ap);
-    if (size < 0 || size >= sizeof(record.header)
-            || xQueueSend(s_line_q, &record, 0) != pdTRUE) {
+    bool ok = size >= 0 && size < sizeof(s_line_record.header)
+              && xQueueSend(s_line_q, &s_line_record, 0) == pdTRUE;
+    taskEXIT_CRITICAL(&s_line_lock);
+    if (!ok) {
         count_output_drop();
     }
 }

@@ -250,6 +250,39 @@ static void mdns_up(void)
     s_mdns_up = true;
 }
 
+/* GOT_IP bookkeeping is heavy — httpd_start + mdns_init + ping task +
+ * printf — far beyond the ~2.8KB sys_evt stack (crashed as a stack
+ * protection fault on every join). The handler only captures the event
+ * payload and wakes a worker task which does the real work in its own
+ * stack. */
+static TaskHandle_t s_join_task;
+static esp_ip4_addr_t s_join_ip;
+
+static void join_worker(void *arg)
+{
+    ip_event_got_ip_t e = {0};
+    e.ip_info.ip = s_join_ip;
+    snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e.ip_info.ip));
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        memcpy(s_ap_bssid, ap.bssid, sizeof(s_ap_bssid));
+    }
+    uint8_t ch = 0;
+    wifi_second_chan_t sc;
+    if (esp_wifi_get_channel(&ch, &sc) == ESP_OK) g_csi_channel = ch;
+    http_up();
+    mdns_up();
+    ping_traffic_start();
+    /* Hosts surface the hostname/IP on the device card. */
+    scan_logf("NET_DATA,%s,%s.local,%d,%u", s_ip, s_name,
+              THOTH_HTTP_PORT, (unsigned)ch);
+    scan_emit_self(s_role);   /* self line now carries ssid+ip */
+    ESP_LOGI(TAG, "dashboard http://%s.local:%d (%s)", s_name,
+             THOTH_HTTP_PORT, s_ip);
+    s_join_task = NULL;
+    vTaskDelete(NULL);
+}
+
 static void on_net_event(void *arg, esp_event_base_t base, int32_t id,
                          void *data)
 {
@@ -257,28 +290,18 @@ static void on_net_event(void *arg, esp_event_base_t base, int32_t id,
         s_ip[0] = '\0';
         memset(s_ap_bssid, 0, sizeof(s_ap_bssid));
         ping_traffic_stop();
-        scan_emit_self(s_role);   /* propagate "wifi dropped" upstream */
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        /* Reconnect in the event task is just a driver call — cheap.
+         * scan_emit_self (printf) stays in the worker-less path too but
+         * a single CSV line is small enough for sys_evt. */
+        scan_emit_self(s_role);
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
-        snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
-        wifi_ap_record_t ap;
-        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
-            memcpy(s_ap_bssid, ap.bssid, sizeof(s_ap_bssid));
+        s_join_ip = e->ip_info.ip;
+        if (!s_join_task) {
+            xTaskCreate(join_worker, "net_join", 4096, NULL, 5,
+                        &s_join_task);
         }
-        uint8_t ch = 0;
-        wifi_second_chan_t sc;
-        if (esp_wifi_get_channel(&ch, &sc) == ESP_OK) g_csi_channel = ch;
-        http_up();
-        mdns_up();
-        ping_traffic_start();
-        /* Hosts surface the hostname/IP on the device card. */
-        scan_logf("NET_DATA,%s,%s.local,%d,%u", s_ip, s_name,
-                  THOTH_HTTP_PORT, (unsigned)ch);
-        scan_emit_self(s_role);   /* self line now carries ssid+ip */
-        ESP_LOGI(TAG, "dashboard http://%s.local:%d (%s)", s_name,
-                 THOTH_HTTP_PORT, s_ip);
     }
 }
 
@@ -362,6 +385,10 @@ bool net_console_cmd(const char *line)
                (unsigned long)ping_traffic_rate(),
                (int)ping_traffic_active(),
                (unsigned long)ping_traffic_sent());
+        return true;
+    }
+    if (!strcmp(line, "self?")) {
+        scan_emit_self(s_role);
         return true;
     }
     if (!strcmp(line, "sweep?")) {

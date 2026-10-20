@@ -325,13 +325,15 @@ static void wifi_csi_init()
 #if CONFIG_IDF_TARGET_ESP32C6
     wifi_csi_config_t csi_config = {
         .enable                 = true,
-        .acquire_csi_legacy     = false,
+        .acquire_csi_legacy     = true,   /* beacons + legacy-rate AP
+                                          * traffic produces CSI too —
+                                          * maximizes frames/s yield */
         .acquire_csi_ht20       = true,
         .acquire_csi_ht40       = true,
-        .acquire_csi_su         = false,
-        .acquire_csi_mu         = false,
-        .acquire_csi_dcm        = false,
-        .acquire_csi_beamformed = false,
+        .acquire_csi_su         = true,
+        .acquire_csi_mu         = true,
+        .acquire_csi_dcm        = true,
+        .acquire_csi_beamformed = true,
         .acquire_csi_he_stbc    = 2,
         .val_scale_cfg          = false,
         .dump_ack_en            = false,
@@ -429,6 +431,17 @@ static void receiver_run(void)
     scan_ble_init();       /* NimBLE observer (duty-cycled) + identity adv */
 }
 
+/* Re-announce identity+link state periodically — hosts that attach
+ * after boot (or reboot mid-session) must still learn ssid/ip. */
+static void self_report_task(void *arg)
+{
+    const char *role = (const char *)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(30000));
+        scan_emit_self(role);
+    }
+}
+
 /* ------------------------------------------------------------------ */
 void app_main()
 {
@@ -456,6 +469,8 @@ void app_main()
 
     /* Identity line first — hosts anchor radios before data flows. */
     scan_emit_self(role_name(role));
+    xTaskCreate(self_report_task, "self_rpt", 2048,
+                (void *)role_name(role), 4, NULL);
 
     /* Optional AP uplink: dashboard http://thoth-<name>.local:5000. */
     net_dash_start(role_name(role));
