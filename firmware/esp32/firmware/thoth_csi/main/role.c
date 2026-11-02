@@ -161,5 +161,7 @@ static void role_console_task(void *arg)
 
 void role_console_start(void)
 {
-    xTaskCreate(role_console_task, "role_console", 2048, NULL, 5, NULL);
+    /* Console commands reach into NVS (wifi=/sink= commit paths nest
+     * deep) — 2048 overflowed on sink=; give it real headroom. */
+    xTaskCreate(role_console_task, "role_console", 4096, NULL, 5, NULL);
 }

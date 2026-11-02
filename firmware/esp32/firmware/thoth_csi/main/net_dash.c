@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 
 #include "net_dash.h"
+#include "net_sink.h"
 #include "ping_traffic.h"
 #include "role.h"
 #include "scan_radio.h"
@@ -193,17 +194,21 @@ static esp_err_t status_get(httpd_req_t *r)
     esp_read_mac(mac, ESP_MAC_BT);
     wifi_ap_record_t ap;
     int rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+    uint32_t sink_lines, sink_errs;
+    net_sink_stats(&sink_lines, &sink_errs);
     int n = snprintf(buf, sizeof(buf),
         "{\"name\":\"%s\",\"hostname\":\"%s.local\",\"kind\":\"esp32\","
         "\"firmware\":\"thoth_csi\",\"role\":\"%s\",\"mac\":\"" MACSTR "\","
         "\"ip\":\"%s\",\"port\":%d,\"channel\":%u,\"sweep\":%s,"
         "\"csi_frames\":%lu,\"uptime_s\":%lld,\"free_heap\":%lu,"
+        "\"sink_clients\":%d,\"sink_lines\":%lu,\"sink_errs\":%lu,"
         "\"ap_rssi\":%d,\"ping_hz\":%lu,\"ping_sent\":%lu}",
         s_name, s_name, s_role, MAC2STR(mac), s_ip, THOTH_HTTP_PORT,
         (unsigned)g_csi_channel, g_csi_sweep ? "true" : "false",
         (unsigned long)g_csi_frames,
         (long long)(esp_timer_get_time() / 1000000),
-        (unsigned long)esp_get_free_heap_size(), rssi,
+        (unsigned long)esp_get_free_heap_size(),
+        net_sink_clients(), sink_lines, sink_errs, rssi,
         (unsigned long)ping_traffic_rate(),
         (unsigned long)ping_traffic_sent());
     httpd_resp_set_type(r, "application/json");
@@ -272,6 +277,7 @@ static void join_worker(void *arg)
     if (esp_wifi_get_channel(&ch, &sc) == ESP_OK) g_csi_channel = ch;
     http_up();
     mdns_up();
+    net_sink_start();
     ping_traffic_start();
     /* Hosts surface the hostname/IP on the device card. */
     scan_logf("NET_DATA,%s,%s.local,%d,%u", s_ip, s_name,
@@ -374,6 +380,17 @@ bool net_console_cmd(const char *line)
         nvs_put_str("chans", line + 6);
         printf("chans persisted — restarting\n");
         restart_soon();
+        return true;
+    }
+    if (!strncmp(line, "sink=", 5)) {
+        /* sink=1 / sink=0 — enable/disable the :5003 line stream. */
+        net_sink_set(line + 5, 0);
+        printf("sink=%s\n", net_sink_target());
+        return true;
+    }
+    if (!strcmp(line, "sink?")) {
+        printf("sink=%s connected=%d\n", net_sink_target(),
+               net_sink_clients());
         return true;
     }
     if (!strncmp(line, "ping=", 5)) {

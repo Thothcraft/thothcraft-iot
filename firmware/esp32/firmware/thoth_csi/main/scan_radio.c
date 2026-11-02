@@ -14,6 +14,7 @@
 #include "scan_radio.h"
 #include "role.h"
 #include "net_dash.h"
+#include "net_sink.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -24,6 +25,7 @@
 #include "esp_mac.h"
 #include "esp_wifi.h"
 #include "esp_timer.h"
+#include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -105,28 +107,69 @@ void scan_logf(const char *fmt, ...)
     }
 }
 
+/* Each line is formatted once into this buffer, then written to the
+ * UART (ets_printf) and every TCP sink client. Worst case is a CSI
+ * record: ~250B header + up to 5 chars × 1024 iq values ≈ 5.4KB. */
+static char s_out_line[6200];
+
+static int format_record(char *out, size_t out_sz,
+                         const output_record_t *record)
+{
+    int n;
+    if (record->is_csi) {
+        n = snprintf(out, out_sz, "%s,%u,%u,\"[%d", record->header,
+                     record->len, record->first_word_invalid,
+                     record->iq[0]);
+        for (int i = 1; i < record->len && n < (int)out_sz - 8; ++i) {
+            n += snprintf(out + n, out_sz - n, ",%d", record->iq[i]);
+        }
+        n += snprintf(out + n, out_sz - n, "]\"\n");
+    } else {
+        n = snprintf(out, out_sz, "%s\n", record->header);
+    }
+    return n > 0 ? n : 0;
+}
+
+/* ROM ets_printf polls the UART0 TX FIFO — ~86us/byte busy-spin at
+ * 921600 baud (~350 ms for a CSI line) while never yielding, which
+ * starves every lower-priority task (task_wdt IDLE dumps) even though
+ * nothing listens on the UART pins. The host-facing path is the
+ * USB-JTAG CDC port; write there with a zero timeout instead so a
+ * full TX ring just truncates the line instead of wedging the CPU. */
+static void scan_serial_write(const char *line, int n)
+{
+    if (usb_serial_jtag_is_driver_installed()) {
+        usb_serial_jtag_write_bytes(line, n, 0);
+    } else {
+        ets_printf("%.*s", n, line);
+    }
+}
+
 static void scan_output_task(void *arg)
 {
     static output_record_t record;
     int64_t last_health_us = esp_timer_get_time();
     for (;;) {
         if (xQueueReceive(s_line_q, &record, pdMS_TO_TICKS(1000)) == pdTRUE) {
-            if (record.is_csi) {
-                ets_printf("%s,%u,%u,\"[%d", record.header, record.len,
-                           record.first_word_invalid, record.iq[0]);
-                for (int i = 1; i < record.len; ++i) ets_printf(",%d", record.iq[i]);
-                ets_printf("]\"\n");
-            } else {
-                ets_printf("%s\n", record.header);
+            int n = format_record(s_out_line, sizeof(s_out_line),
+                                  &record);
+            if (n > 0) {
+                scan_serial_write(s_out_line, n);
+                net_sink_write(s_out_line, n);
             }
         }
         int64_t now = esp_timer_get_time();
         if (now - last_health_us >= 5000000) {
-            ets_printf("HEALTH_DATA,%llu,%u,%lu,%lu\n",
+            int n = snprintf(s_out_line, sizeof(s_out_line),
+                       "HEALTH_DATA,%llu,%u,%lu,%lu\n",
                        (unsigned long long)(now / 1000),
                        (unsigned)uxQueueMessagesWaiting(s_line_q),
                        (unsigned long)__atomic_load_n(&s_output_dropped, __ATOMIC_RELAXED),
                        (unsigned long)__atomic_load_n(&s_csi_enqueued, __ATOMIC_RELAXED));
+            if (n > 0) {
+                scan_serial_write(s_out_line, n);
+                net_sink_write(s_out_line, n);
+            }
             last_health_us = now;
         }
     }
