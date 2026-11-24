@@ -50,7 +50,9 @@ static ssize_t accel_data_read_characteristic(struct bt_conn *conn,
     return bt_gatt_attr_read(conn, attr, buf, len, offset, &axis_mode, sizeof(axis_mode));
 }
 
-#define ACCEL_REFRESH_INTERVAL 1000 // 1.0 seconds
+// Thothcraft: 20 Hz so the necklace IMU feeds posture/activity detection
+// (upstream 1 Hz is only a presence tickle and misses gait cadence).
+#define ACCEL_REFRESH_INTERVAL 50 // 0.05 seconds, 20 Hz
 
 void broadcast_accel(struct k_work *work_item);
 K_WORK_DELAYABLE_DEFINE(accel_work, broadcast_accel);
