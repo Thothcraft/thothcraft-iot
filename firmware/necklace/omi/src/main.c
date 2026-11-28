@@ -108,7 +108,9 @@ void set_led_state()
             blink_toggle = !blink_toggle;
         }
     } else {
-        blue = is_connected;
+        /* thothcraft: green while capturing, blue while connected-but-muted. */
+        green = is_connected && capture_mute_should_capture();
+        blue = is_connected && !capture_mute_should_capture();
         red = !is_connected;
     }
 
