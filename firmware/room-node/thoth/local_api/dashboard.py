@@ -60,7 +60,7 @@ box-shadow:0 18px 50px #0008}
 small{font-size:11px}
 </style></head><body>
 <div id="gate"><div class="gatecard">
-<h2>&#9672; thoth node</h2>
+<h2><svg width="20" height="20" viewBox="0 0 64 64" style="vertical-align:-4px;margin-right:6px"><polygon points="32,6 54.5,19 32,32 9.5,19" fill="#3a372e"/><polygon points="9.5,19 32,32 32,58 9.5,45" fill="#f4f1e9"/><polygon points="32,32 54.5,19 54.5,45 32,58" fill="#a3502e"/><circle cx="32" cy="32" r="4" fill="#f4f1e9"/></svg> thoth node</h2>
 <div class="sub" id="gateSub">sign in to this node</div>
 <div id="acctMode">
 <input id="guser" placeholder="portal username or email"
@@ -80,7 +80,7 @@ small{font-size:11px}
 </div>
 <div class="err" id="gateErr"></div>
 </div></div>
-<header><b>◈ thoth node</b><span id="devname" class="muted"></span>
+<header><b><svg width="16" height="16" viewBox="0 0 64 64" style="vertical-align:-2px;margin-right:5px"><polygon points="32,6 54.5,19 32,32 9.5,19" fill="#3a372e"/><polygon points="9.5,19 32,32 32,58 9.5,45" fill="#f4f1e9"/><polygon points="32,32 54.5,19 54.5,45 32,58" fill="#a3502e"/><circle cx="32" cy="32" r="4" fill="#f4f1e9"/></svg> thoth node</b><span id="devname" class="muted"></span>
 <nav>
 <button data-p="status" class="on">Status</button>
 <button data-p="live">Live</button>
