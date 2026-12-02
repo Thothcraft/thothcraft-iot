@@ -18,7 +18,7 @@ fi
 
 apt-get update -qq
 apt-get install -y -qq git || true
-su - gad -c "git clone --depth 1 https://github.com/Thothcraft/thothNode.git ~/thoth || git -C ~/thoth pull --ff-only" || true
+su - gad -c "(git clone --depth 1 --filter=blob:none --sparse https://github.com/Thothcraft/thothcraft-iot.git ~/thothcraft-iot && git -C ~/thothcraft-iot sparse-checkout set firmware/room-node sensing/whispy) || git -C ~/thothcraft-iot pull --ff-only; ln -sfn ~/thothcraft-iot/firmware/room-node ~/thoth" || true
 cd /home/gad/thoth && SUDO_USER=gad bash setup/first-boot.sh
 bash /home/gad/thoth/setup/device-hostname.sh || true
 

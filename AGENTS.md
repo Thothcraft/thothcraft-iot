@@ -1,31 +1,35 @@
 # thothcraft-iot — agent guide
 
-Umbrella repo for every thothcraft hardware firmware and the golden-image
-pipeline. Component sources live in submodules — **edit inside the submodule,
-commit + push there, then bump the pointer here** (submodule flow, below).
+Monorepo for all thothcraft hardware: sense-node daemon, firmware, sensing
+plugins, and the golden RPi image. Every component was imported with full
+history (`git log -- firmware/watch` works). Requirements/design:
+[docs/requirements.md](docs/requirements.md), [docs/design.md](docs/design.md).
 
 ## Layout
 
-| Path | Repo | Component |
+| Path | Component | Formerly |
 |---|---|---|
-| `firmware/room-node` | Thothcraft/thothNode | RPi sense node daemon (whispy plugins, BLE commissioning, dashboard) |
-| `firmware/esp32` | Thothcraft/thothESP | ESP32 CSI firmware (rx / tx / zb variants) |
-| `firmware/watch` | Thothcraft/thothWatch | PineTime watch (InfiniTime fork, branch `thoth-1.16`) |
-| `firmware/earbuds` | Thothcraft/thothBuds | PineBuds (EriksPineBuds fork) |
-| `firmware/necklace` | Thothcraft/thothNecklace | omi CV1 pendant — record-only (extracted from the apps monorepo, full history kept) |
-| `images/room-node` | — | golden RPi image pipeline (build-img.sh, wsl-build.sh, chroot-setup.sh, firstrun.sh, thoth-prov, flash.cmd) |
-| `docs/ble-contract.md` | — | fleet names + service UUIDs — update on any GATT change |
+| `firmware/room-node` | RPi sense-node daemon (`thoth` pkg: whispy host, BLE commissioning, dashboard, MQTT publisher) | Thothcraft/thothNode |
+| `firmware/esp32` | ESP32-C6 CSI firmware (rx / tx / zb roles) | Thothcraft/thothESP |
+| `firmware/watch` | PineTime watch — InfiniTime fork | Thothcraft/thothWatch (`thoth-1.16`) |
+| `firmware/earbuds` | PineBuds — EriksPineBuds fork, `thoth_wear` BLE service | Thothcraft/thothBuds |
+| `firmware/necklace` | omi CV1 pendant — **record-only** | omi `omi/firmware` |
+| `sensing/whispy` | sensor/actuator plugin framework + packages (`packages/*`) | gadm21/whispy |
+| `images/room-node` | golden RPi image pipeline | `_rpi` scripts |
+| `docs/` | requirements, design, BLE + MQTT contracts | — |
 
 ## Rules
 
-- Each submodule keeps its own upstream fork remote (`origin` = Thothcraft
-  repo, `upstream` = upstream project). Rebase onto upstream inside the
-  submodule, never squash-merge the forks.
-- `git clone --recurse-submodules` to get everything; `git submodule update
-  --remote` to pull latest inside a component.
-- The BLE/GATT contract is `docs/ble-contract.md` — it is binding for both
-  firmware and the apps repo (`thothcraft-apps` consumes it).
-- Necklace is record-only; IMU comes from the watch. Do not re-add IMU
-  plumbing on the pendant.
-- Big binary artifacts (`.img`, `.img.xz`, build outputs) never enter this
-  repo — images publish to the thothNode GitHub release.
+- **Upstream syncs for forks** (watch/earbuds/necklace) use subtree merges:
+  `git fetch https://github.com/InfiniTimeOrg/InfiniTime main && git merge -X subtree=firmware/watch/ FETCH_HEAD`.
+  Never squash upstream history.
+- Watch third-party libs (lvgl, littlefs, arduinoFFT) are the only submodules
+  (root `.gitmodules`): `git submodule update --init firmware/watch/src/libs/*`.
+- `docs/ble-contract.md` is binding for firmware **and** `thothcraft-apps`.
+- Necklace is record-only; IMU comes from the watch.
+- No LFS and no large binaries: images/datasets publish as GitHub release
+  assets on this repo (`Thothcraft/thothcraft-iot/releases`). Historical LFS
+  datasets were dropped during import (placeholders remain in old commits).
+- Python installs of whispy packages: `pip install "git+https://github.com/Thothcraft/thothcraft-iot#subdirectory=sensing/whispy/packages/<pkg>"`.
+- Component-level CI under `firmware/*/.github` is inert (GitHub only runs
+  root workflows); root workflows live in `.github/workflows/` with path filters.

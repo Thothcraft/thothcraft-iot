@@ -1,0 +1,29 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required docs present
+        run: for f in docs/requirements.md docs/design.md docs/ble-contract.md docs/mqtt-topics.md; do test -s $f; done
+  room-node:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: firmware/room-node } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -e . pytest
+      - run: pytest -q tests || [ $? -eq 5 ]
+  whispy:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: sensing/whispy } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -e packages/whispy pytest
+      - run: pytest -q || [ $? -eq 5 ]

@@ -14,8 +14,9 @@ getent group spi >/dev/null || groupadd -f spi
 usermod -aG sudo,dialout,video,render,gpio,bluetooth,netdev,i2c,spi gad 2>/dev/null || true
 
 # thoth checkout (owned by gad so first-boot.sh picks SERVICE_USER=gad)
-sudo -u gad git clone --depth 1 https://github.com/Thothcraft/thothNode.git /home/gad/thoth \
-    || sudo -u gad git -C /home/gad/thoth pull --ff-only
+sudo -u gad sh -c "git clone --depth 1 --filter=blob:none --sparse https://github.com/Thothcraft/thothcraft-iot.git /home/gad/thothcraft-iot && git -C /home/gad/thothcraft-iot sparse-checkout set firmware/room-node sensing/whispy" \
+    || sudo -u gad git -C /home/gad/thothcraft-iot pull --ff-only
+sudo -u gad ln -sfn /home/gad/thothcraft-iot/firmware/room-node /home/gad/thoth
 
 # Patch the two runtime-only systemctl calls (no systemd in chroot)
 sed -i \

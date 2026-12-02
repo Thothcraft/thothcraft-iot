@@ -1,19 +1,20 @@
 # thothcraft-iot
 
-All thothcraft hardware firmware + the RPi golden-image pipeline.
+All thothcraft hardware in one repo — room sense nodes, ESP32 CSI, watch,
+earbuds, necklace, the whispy sensing framework and the RPi golden image.
 
-```bash
-git clone --recurse-submodules https://github.com/Thothcraft/thothcraft-iot.git
-```
+| Component | Path |
+|---|---|
+| Room sense node (RPi daemon) | `firmware/room-node` |
+| ESP32 CSI | `firmware/esp32` |
+| Watch (PineTime) | `firmware/watch` |
+| Earbuds (PineBuds) | `firmware/earbuds` |
+| Necklace (omi CV1, record-only) | `firmware/necklace` |
+| whispy sensing plugins | `sensing/whispy` |
+| Golden RPi image | `images/room-node` |
 
-| Component | Path | Upstream |
-|---|---|---|
-| Room node (RPi daemon) | `firmware/room-node` | Thothcraft/thothNode |
-| ESP32 CSI | `firmware/esp32` | Thothcraft/thothESP |
-| Watch | `firmware/watch` | Thothcraft/thothWatch (`thoth-1.16`) |
-| Earbuds | `firmware/earbuds` | Thothcraft/thothBuds |
-| Necklace (record-only) | `firmware/necklace` | Thothcraft/thothNecklace |
-| Golden RPi image | `images/room-node` | builds `Thoth-RPi-*.img.xz` → thothNode releases |
+Releases (RPi image, ESP32 bin, watch DFU zip): https://github.com/Thothcraft/thothcraft-iot/releases
 
-Fleet contract: [docs/ble-contract.md](docs/ble-contract.md).
-Agent rules: [AGENTS.md](AGENTS.md).
+Docs: [requirements](docs/requirements.md) · [design](docs/design.md) ·
+[BLE contract](docs/ble-contract.md) · [MQTT topics](docs/mqtt-topics.md) ·
+https://docs.thothcraft.com

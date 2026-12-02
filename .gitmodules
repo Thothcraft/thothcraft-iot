@@ -1,0 +1,9 @@
+[submodule "firmware/watch/src/libs/lvgl"]
+	path = firmware/watch/src/libs/lvgl
+	url = https://github.com/InfiniTimeOrg/lvgl.git
+[submodule "firmware/watch/src/libs/littlefs"]
+	path = firmware/watch/src/libs/littlefs
+	url = https://github.com/littlefs-project/littlefs.git
+[submodule "firmware/watch/src/libs/arduinoFFT"]
+	path = firmware/watch/src/libs/arduinoFFT
+	url = https://github.com/kosme/arduinoFFT.git

@@ -9,7 +9,7 @@ files are rendered client-side. Deploy the folder as-is.
 `thothcraft.com` DNS is hosted on Vercel, so the `docs` record is created
 automatically once the domain is attached — no manual DNS.
 
-1. **New Project** → import `gadm21/whispy`.
+1. **New Project** → import `Thothcraft/thothcraft-iot` (root directory `sensing/whispy`).
 2. Set **Root Directory** to `docs`. `vercel.json` in this folder pins
    framework `null` + output `.` — leave build/install commands empty.
 3. **Deploy**, then **Settings → Domains** → add **`docs.thothcraft.com`**.
