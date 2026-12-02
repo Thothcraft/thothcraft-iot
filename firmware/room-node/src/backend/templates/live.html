@@ -1,0 +1,1174 @@
+{% extends "base.html" %}
+
+{% block title %}Sensor Lab - {{ super() }}{% endblock %}
+
+{% block extra_head %}
+<style>
+    .lab-panel { background: #0d1517; border: 1px solid #22333a; border-radius: 16px; overflow: hidden; }
+    .lab-panel-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #1b2a30; }
+    .lab-title { font: 700 11px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: #8fa8ad; }
+    .lab-rate { font: 600 11px ui-monospace, monospace; color: #4fd5cd; }
+    .lab-rate.stale { color: #6d6961; }
+    .lab-body { position: relative; }
+    .lab-canvas { display: block; width: 100%; }
+    .lab-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #5c6f74; font-size: 13px; pointer-events: none; }
+    .verdict-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--portal-line); background: var(--portal-panel); font-size: 13px; }
+    .verdict-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .verdict-dot.pos { background: #238653; box-shadow: 0 0 8px rgba(35,134,83,.6); }
+    .verdict-dot.neg { background: #a63730; }
+    .verdict-dot.idle { background: #9a958a; }
+    .sense-tile { background: #122024; border: 1px solid #1e3138; border-radius: 12px; padding: 12px 14px; }
+    .sense-tile .k { font: 700 10px ui-monospace, monospace; letter-spacing: .14em; color: #7d979c; text-transform: uppercase; }
+    .sense-tile .v { font-size: 24px; font-weight: 700; color: #eef6f7; margin-top: 4px; }
+    .sense-tile .u { font-size: 12px; color: #7d979c; font-weight: 500; }
+    .imu-bar { height: 6px; border-radius: 3px; background: #1b2a30; overflow: hidden; }
+    .imu-bar > div { height: 100%; border-radius: 3px; background: #4fd5cd; transition: width .3s ease; }
+    .sensor-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sensor-tab { border: 1px solid #22333a; background: #122024; color: #8fa8ad; border-radius: 999px; padding: 7px 16px; font: 700 11px ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
+    .sensor-tab.active { background: #4fd5cd; border-color: #4fd5cd; color: #071012; }
+    .sensor-tab.offline { opacity: .38; border-style: dashed; }
+    .sensor-tab.offline.active { opacity: .7; }
+    .view-tabs { display: flex; gap: 4px; padding: 8px 16px; border-bottom: 1px solid #1b2a30; flex-wrap: wrap; }
+    .view-tab { border: 0; background: transparent; color: #5c6f74; border-radius: 7px; padding: 5px 12px; font: 600 11px ui-monospace, monospace; cursor: pointer; }
+    .view-tab.active { background: #1b2a30; color: #eef6f7; }
+    .stage-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid #1b2a30; color: #7d979c; font-size: 12px; }
+    .stage-foot > #stage-left { text-align: left; }
+    .stage-foot > #stage-right { text-align: right; }
+    .foot-controls { display: flex; align-items: center; gap: 14px; justify-content: center; }
+    .sens-control select, .sens-control input[type=number] { background: #122024; border: 1px solid #22333a; color: #eef6f7; border-radius: 6px; padding: 3px 6px; font: 600 11px ui-monospace, monospace; }
+    .lab-full { border: 1px solid #22333a; background: #122024; color: #8fa8ad; border-radius: 8px; padding: 5px 12px; font: 700 11px ui-monospace, monospace; letter-spacing: .1em; cursor: pointer; }
+    .lab-full:hover { color: #eef6f7; border-color: #4fd5cd; }
+    .lab-full.active { background: #4fd5cd; border-color: #4fd5cd; color: #071012; }
+    .lab-full:disabled { opacity: .35; cursor: not-allowed; }
+    .help-panel { display: none; padding: 12px 16px; border-top: 1px solid #1b2a30; color: #aebdc1; font-size: 12px; line-height: 1.6; }
+    .help-panel.open { display: block; }
+    .help-panel b { color: #eef6f7; }
+    .sens-control { display: none; align-items: center; gap: 7px; font: 600 11px ui-monospace, monospace; color: #7d979c; }
+    .sens-control input { width: 90px; accent-color: #4fd5cd; }
+    .sens-control .sens-val { color: #4fd5cd; min-width: 48px; }
+    #lab-stage:fullscreen { display: flex; flex-direction: column; background: #0d1517; }
+    #lab-stage:fullscreen .lab-body { flex: 1; min-height: 0; }
+    #lab-stage:fullscreen .lab-canvas { height: 100%; max-height: none; }
+    #lab-stage:fullscreen #stage-img { max-height: none; height: 100%; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <section class="card !mb-0">
+        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+                <div class="auth-kicker">Live</div>
+                <h1 class="mt-1 text-3xl font-semibold tracking-tight">Sensor Lab</h1>
+                <p class="mt-1 text-sm text-slate-500">Every sensor at its native rate · minute <span id="lab-minute" class="font-mono">—</span></p>
+            </div>
+            <div id="verdict-strip" class="flex flex-wrap items-center gap-2" aria-live="polite">
+                <span class="verdict-chip"><span class="verdict-dot idle"></span>Waiting for verdict</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="lab-panel" id="lab-stage">
+        <div class="lab-panel-head" style="gap:14px;flex-wrap:wrap">
+            <div class="sensor-tabs" id="sensor-tabs" role="tablist" aria-label="Sensor"></div>
+            <div class="flex items-center gap-2">
+                <button type="button" class="lab-full" id="stage-denoise" title="Toggle denoising for this plot" aria-pressed="false">Denoise</button>
+                <button type="button" class="lab-full" id="stage-help" title="How to read this plot" aria-expanded="false">?</button>
+                <span class="lab-rate stale" id="stage-rate">— Hz</span>
+                <button type="button" class="lab-full" id="stage-full" title="Fullscreen">⛶</button>
+            </div>
+        </div>
+        <div class="view-tabs" id="view-tabs" role="tablist" aria-label="View"></div>
+        <div class="lab-body" style="min-height:420px">
+            <canvas id="stage-canvas" class="lab-canvas" height="440"></canvas>
+            <img id="stage-img" class="lab-canvas" alt="Live camera frame" style="display:none;object-fit:contain;max-height:440px;background:#000">
+            <div id="stage-tiles" class="p-4 space-y-4" style="display:none">
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="sense-tile"><div class="k">Temp</div><div class="v"><span id="sense-temp">—</span><span class="u"> °C</span></div></div>
+                    <div class="sense-tile"><div class="k">Humidity</div><div class="v"><span id="sense-hum">—</span><span class="u"> %</span></div></div>
+                    <div class="sense-tile"><div class="k">Pressure</div><div class="v"><span id="sense-pres">—</span><span class="u"> hPa</span></div></div>
+                </div>
+                <div class="space-y-2.5">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1" style="color:#7d979c"><span>Accel |g|</span><span id="imu-acc-v">—</span></div>
+                        <div class="imu-bar"><div id="imu-acc" style="width:0%"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1" style="color:#7d979c"><span>Gyro |rad/s|</span><span id="imu-gyr-v">—</span></div>
+                        <div class="imu-bar"><div id="imu-gyr" style="width:0%"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1" style="color:#7d979c"><span>Compass |µT|</span><span id="imu-mag-v">—</span></div>
+                        <div class="imu-bar"><div id="imu-mag" style="width:0%"></div></div>
+                    </div>
+                </div>
+                <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))" id="sense-sparks">
+                    <div class="sense-tile"><div class="k">Temperature °C</div><canvas class="lab-canvas sense-spark" data-key="temperature_c" height="64" style="height:64px"></canvas></div>
+                    <div class="sense-tile"><div class="k">Humidity %</div><canvas class="lab-canvas sense-spark" data-key="humidity_percent" height="64" style="height:64px"></canvas></div>
+                    <div class="sense-tile"><div class="k">Pressure hPa</div><canvas class="lab-canvas sense-spark" data-key="pressure_mbar" height="64" style="height:64px"></canvas></div>
+                    <div class="sense-tile"><div class="k">Accel |g|</div><canvas class="lab-canvas sense-spark" data-key="accel_g" height="64" style="height:64px"></canvas></div>
+                    <div class="sense-tile"><div class="k">Gyro |rad/s|</div><canvas class="lab-canvas sense-spark" data-key="gyro_rads" height="64" style="height:64px"></canvas></div>
+                    <div class="sense-tile"><div class="k">Compass |µT|</div><canvas class="lab-canvas sense-spark" data-key="compass_ut" height="64" style="height:64px"></canvas></div>
+                </div>
+                <div class="flex flex-wrap items-start gap-4 text-xs" style="color:#7d979c">
+                    <div>
+                        <div class="font-semibold mb-1.5">LED matrix <span style="font-weight:400">— click/drag to paint, right-click erases</span></div>
+                        <div id="matrix-grid" style="display:grid;grid-template-columns:repeat(8,22px);grid-template-rows:repeat(8,22px);gap:2px;touch-action:none"></div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 pt-6">
+                        <input id="matrix-color" type="color" value="#22d3ee" aria-label="Matrix color"
+                            class="h-7 w-10 cursor-pointer rounded border border-slate-600 bg-transparent">
+                        <button type="button" id="matrix-fill" class="lab-full">Fill</button>
+                        <button type="button" id="matrix-clear" class="lab-full">Clear</button>
+                        <input id="matrix-text" type="text" maxlength="64" placeholder="Scroll text…"
+                            class="rounded border border-slate-600 bg-transparent px-2 py-1 text-slate-200" style="min-width:140px">
+                        <button type="button" id="matrix-send" class="lab-full">Show</button>
+                        <label class="flex items-center gap-1"><input id="matrix-dim" type="checkbox"> dim</label>
+                    </div>
+                </div>
+            </div>
+            <div class="lab-empty" id="stage-empty">Waiting for data</div>
+        </div>
+        <div class="stage-foot">
+            <span id="stage-left">—</span>
+            <span class="foot-controls">
+                <label class="sens-control" id="stage-sens" title="Detection threshold — lower is more sensitive">
+                    threshold
+                    <input id="sens-slider" type="range" min="2" max="15" step="0.5" value="8" aria-label="Radar detection threshold (dB)">
+                    <span class="sens-val" id="sens-val">8.0 dB</span>
+                </label>
+                <label class="sens-control" id="stage-window" title="Plot time window">
+                    window
+                    <select id="window-select" aria-label="Plot window seconds">
+                        <option value="5">5 s</option><option value="10">10 s</option>
+                        <option value="30" selected>30 s</option><option value="60">60 s</option>
+                        <option value="120">120 s</option>
+                    </select>
+                </label>
+                <label class="sens-control" id="stage-roll" title="CSI rolling-variance window — saved to capture settings">
+                    rolling
+                    <input id="roll-slider" type="range" min="0.1" max="5" step="0.1" value="0.5" aria-label="CSI rolling window (s)">
+                    <span class="sens-val" id="roll-val">0.5 s</span>
+                </label>
+            </span>
+            <span id="stage-right">—</span>
+        </div>
+        <div class="help-panel" id="stage-help-panel"></div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const URLS = {
+    radar: '/api/radar/live',
+    csiTail: '/api/captures/live/csi/tail',
+    sense: '/api/captures/live/sensehat',
+    verdict: '/api/captures/live/verdict',
+    cam: '/api/captures/live/video/frame',
+  };
+
+  // ---- shared helpers -----------------------------------------------------
+  function fitCanvas(canvas) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const r = canvas.getBoundingClientRect();
+    const w = Math.max(50, Math.round(r.width * dpr));
+    const h = Math.max(50, Math.round(r.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w: r.width, h: r.height };
+  }
+
+  async function getJson(url) {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  }
+
+  function viridis(v) {
+    const s = [[68,1,84],[72,40,120],[62,73,137],[49,104,142],[38,130,142],[31,158,137],[53,183,121],[110,206,88],[181,222,43],[253,231,37]];
+    const p = Math.max(0, Math.min(1, v)) * (s.length - 1), i = Math.min(s.length - 2, Math.floor(p)), t = p - i;
+    return s[i].map((c, k) => Math.round(c + (s[i + 1][k] - c) * t));
+  }
+
+  const heatCache = new Map();
+  function heatImage(key, rows, cols, fill) {
+    let c = heatCache.get(key);
+    if (!c || c.off.width !== cols || c.off.height !== rows) {
+      const off = document.createElement('canvas');
+      off.width = cols; off.height = rows;
+      c = { off, ctx: off.getContext('2d'), image: off.getContext('2d').createImageData(cols, rows) };
+      heatCache.set(key, c);
+    }
+    fill(c.image.data);
+    c.ctx.putImageData(c.image, 0, 0);
+    return c.off;
+  }
+
+  // ---- denoising -----------------------------------------------------------
+  // Per-view on/off, persisted. Dense maps get a temporal EMA plus a floor
+  // gate; the sparse XY map drops stale decayed cells; CSI series get an EMA.
+  const DENOISE_KEY = 'lab-denoise';
+  let denoiseViews = {};
+  try { denoiseViews = JSON.parse(localStorage.getItem(DENOISE_KEY) || '{}') || {}; } catch (e) { denoiseViews = {}; }
+  function denoiseOn(viewId) { return !!denoiseViews[viewId]; }
+  function setDenoise(viewId, on) {
+    denoiseViews[viewId] = !!on;
+    try { localStorage.setItem(DENOISE_KEY, JSON.stringify(denoiseViews)); } catch (e) {}
+  }
+
+  const emaMaps = new Map(); // viewId -> {vals, out, stamp}
+  function denoiseDense(viewId, map, stamp) {
+    const n = map.values.length;
+    let entry = emaMaps.get(viewId);
+    if (entry && entry.stamp === stamp && entry.out && entry.out.length === n) {
+      return { rows: map.rows, columns: map.columns, values: entry.out, x: map.x, y: map.y };
+    }
+    const prev = entry && entry.vals && entry.vals.length === n ? entry.vals : null;
+    const vals = new Float32Array(n);
+    for (let i = 0; i < n; i++) { vals[i] = prev == null ? map.values[i] : prev[i] + 0.45 * (map.values[i] - prev[i]); }
+    // floor gate: drop cells below ~60th percentile of this frame
+    const sorted = Float32Array.from(vals).sort();
+    const floor = sorted[Math.floor(n * 0.6)] || 0;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = vals[i] <= floor ? 0 : Math.round(vals[i]);
+    emaMaps.set(viewId, { vals, out, stamp });
+    return { rows: map.rows, columns: map.columns, values: out, x: map.x, y: map.y };
+  }
+  function resetDenoise() { emaMaps.clear(); }
+
+  function emaSeries(pts, alpha) {
+    if (!pts.length) return pts;
+    const out = [[pts[0][0], pts[0][1]]];
+    for (let i = 1; i < pts.length; i++) {
+      out.push([pts[i][0], out[i - 1][1] + alpha * (pts[i][1] - out[i - 1][1])]);
+    }
+    return out;
+  }
+
+  function drawAxes(ctx, w, h, pad, xAxis, yAxis, xLabel, yLabel) {
+    ctx.strokeStyle = 'rgba(221,232,234,.8)'; ctx.lineWidth = 1.2;
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.fillStyle = '#aebdc1'; ctx.font = '11px ui-monospace,monospace'; ctx.textAlign = 'center';
+    const x0 = xAxis[0], x1 = xAxis[xAxis.length - 1];
+    const y0 = yAxis[0], y1 = yAxis[yAxis.length - 1];
+    for (let i = 0; i <= 5; i++) {
+      const x = pad + (w - pad * 2) * i / 5;
+      ctx.beginPath(); ctx.moveTo(x, h - pad); ctx.lineTo(x, h - pad + 5); ctx.stroke();
+      ctx.fillText((x0 + (x1 - x0) * i / 5).toFixed(1), x, h - pad + 18);
+    }
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+      const y = h - pad - (h - pad * 2) * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad - 5, y); ctx.lineTo(pad, y); ctx.stroke();
+      ctx.fillText((y0 + (y1 - y0) * i / 4).toFixed(1), pad - 9, y + 4);
+    }
+    ctx.textAlign = 'center';
+    ctx.fillText(xLabel, w / 2, h - 8);
+    ctx.save(); ctx.translate(16, h / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(yLabel, 0, 0); ctx.restore();
+  }
+
+  // Dense uint8 map {rows, columns, values, x, y} — row 0 = smallest y (bottom).
+  function drawDenseMap(canvas, map, xLabel, yLabel) {
+    const { ctx, w, h } = fitCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    ctx.fillStyle = '#440154'; ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
+    if (map && map.values && map.values.length === map.rows * map.columns) {
+      const img = heatImage('d' + map.columns + 'x' + map.rows, map.rows, map.columns, (data) => {
+        for (let i = 0; i < map.values.length; i++) {
+          const v = map.values[i] / 255, [r, g, b] = viridis(v);
+          const row = Math.floor(i / map.columns), col = i % map.columns;
+          const p = ((map.rows - 1 - row) * map.columns + col) * 4;
+          data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = 255;
+        }
+      });
+      ctx.save(); ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, pad, pad, w - pad * 2, h - pad * 2); ctx.restore();
+      drawAxes(ctx, w, h, pad, map.x, map.y, xLabel, yLabel);
+      return true;
+    }
+    return false;
+  }
+
+  // Native Example 2 sparse map {rows, columns, values_sparse, x_axis, y_axis}.
+  // The GUI mirrors both axes for display, so the lateral tick labels are
+  // reversed to match the mirrored pixels.
+  function drawExample2(canvas, map, denoise) {
+    const { ctx, w, h } = fitCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    ctx.fillStyle = '#440154'; ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
+    if (map && map.rows && map.columns) {
+      // Denoise: cells hold decayed detection weights (0.8^age); dropping
+      // anything under ~0.45 removes stale trail noise, keeps fresh hits.
+      const gate = denoise ? 115 : 0;
+      const img = heatImage('e2' + map.columns + 'x' + map.rows, map.rows, map.columns, (data) => {
+        for (let i = 0; i < data.length; i += 4) { data[i] = 68; data[i + 1] = 1; data[i + 2] = 84; data[i + 3] = 255; }
+        for (const cell of map.values_sparse || []) {
+          const src = +cell[0], raw = +cell[1];
+          if (raw <= gate) continue;
+          const v = raw / 255;
+          const fwd = Math.floor(src / map.columns), lat = src % map.columns;
+          const x = map.columns - 1 - lat, y = map.rows - 1 - fwd;
+          if (x < 0 || x >= map.columns || y < 0 || y >= map.rows) continue;
+          const [r, g, b] = viridis(v), p = (y * map.columns + x) * 4;
+          data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = 255;
+        }
+      });
+      ctx.save(); ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, pad, pad, w - pad * 2, h - pad * 2); ctx.restore();
+      const yAxis = (map.y_axis || [-5, 5]).slice().reverse();
+      drawAxes(ctx, w, h, pad, yAxis, map.x_axis || [0, 5], 'Y / lateral (m)', 'X / forward (m)');
+      return true;
+    }
+    return false;
+  }
+
+  // ---- sensor / view switching -------------------------------------------
+  const SENSORS = [
+    { id: 'radar', label: 'Radar', views: [
+      { id: 'xy', label: 'X-Y Map' },
+      { id: 'xye', label: 'X-Y Energy' },
+      { id: 'traj', label: 'Target trail' },
+      { id: 'snr', label: 'Detection SNR' },
+      { id: 'rd', label: 'Range–Doppler' },
+      { id: 'ra', label: 'Range–Azimuth' },
+      { id: 're', label: 'Range–Elevation' },
+      { id: 'raw', label: 'Raw range' },
+    ]},
+    { id: 'csi', label: 'WiFi CSI', views: [
+      { id: 'amp', label: 'Amplitude' },
+      { id: 'var', label: 'Rolling variance' },
+      { id: 'heat', label: 'Amplitude heatmap' },
+    ]},
+    { id: 'camera', label: 'Camera', views: [{ id: 'frame', label: 'Live frame' }] },
+    { id: 'sensehat', label: 'Sense HAT', views: [{ id: 'env', label: 'Environment + IMU' }] },
+  ];
+  let sensor = 'radar', view = 'xy';
+  let pollTimer = null;
+
+  const stageCanvas = $('stage-canvas'), stageImg = $('stage-img'), stageTiles = $('stage-tiles'), stageEmpty = $('stage-empty');
+  const rateEl = $('stage-rate');
+
+  function setRate(text, stale) {
+    rateEl.textContent = text;
+    rateEl.classList.toggle('stale', !!stale);
+  }
+  function setFoot(left, right) {
+    $('stage-left').textContent = left;
+    $('stage-right').textContent = right;
+  }
+  function showEmpty(text) {
+    stageEmpty.textContent = text;
+    stageEmpty.style.display = 'flex';
+  }
+
+  const offlineSensors = new Set();
+  function renderTabs() {
+    $('sensor-tabs').innerHTML = SENSORS.map(s => {
+      const off = offlineSensors.has(s.id);
+      return `<button class="sensor-tab ${s.id === sensor ? 'active' : ''} ${off ? 'offline' : ''}" data-sensor="${s.id}" role="tab" aria-selected="${s.id === sensor}" ${off ? 'title="Not detected on this device"' : ''}>${s.label}</button>`;
+    }).join('');
+    const def = SENSORS.find(s => s.id === sensor);
+    $('view-tabs').innerHTML = def.views.map(v =>
+      `<button class="view-tab ${v.id === view ? 'active' : ''}" data-view="${v.id}" role="tab" aria-selected="${v.id === view}">${v.label}</button>`).join('');
+  }
+  $('sensor-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sensor]');
+    if (!b || b.dataset.sensor === sensor) return;
+    sensor = b.dataset.sensor;
+    view = SENSORS.find(s => s.id === sensor).views[0].id;
+    renderTabs(); startPolling();
+  });
+  $('view-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b || b.dataset.view === view) return;
+    view = b.dataset.view;
+    renderTabs(); syncControls(); drawStage();
+  });
+
+  function showStage(kind) {
+    stageCanvas.style.display = kind === 'canvas' ? 'block' : 'none';
+    stageImg.style.display = kind === 'img' ? 'block' : 'none';
+    stageTiles.style.display = kind === 'tiles' ? 'block' : 'none';
+    stageEmpty.style.display = 'none';
+  }
+
+  // ---- shared plot state ----------------------------------------------------
+  // Time-window (seconds) for the SNR + CSI time-series plots, persisted.
+  let windowSec = 30;
+  try { windowSec = Math.max(5, Math.min(120, Number(localStorage.getItem('lab-window-s')) || 30)); } catch (e) {}
+  // CSI rolling-variance window (seconds), persisted server-side in capture
+  // settings so processed minutes use the same value.
+  let rollingWin = 0.5;
+
+  // ---- radar --------------------------------------------------------------
+  let radarState = null;
+  const snrBuf = [];   // {t, snr, thr, detected} — only the viewed window
+  const trailBuf = []; // {t, x, y, score} — only the viewed window
+  let lastRadarStamp = 0;
+  // Drop everything older than the viewed window — stale history only
+  // costs memory and draw time, it is never rendered.
+  function trimBuf(buf, maxAgeMs) {
+    const cutoff = Date.now() - maxAgeMs;
+    let drop = 0;
+    while (drop < buf.length && buf[drop].t < cutoff) drop++;
+    if (drop) buf.splice(0, drop);
+  }
+  function recordRadarHistory(body) {
+    const stamp = Number(body.updated_at || 0);
+    if (!stamp || stamp === lastRadarStamp) return;
+    lastRadarStamp = stamp;
+    const det = (body.intensity && body.intensity.example2_xy && body.intensity.example2_xy.detection) || {};
+    const snr = Number(det.snr_db), thr = Number(det.threshold_db ?? body.threshold_db);
+    if (isFinite(snr)) {
+      snrBuf.push({ t: Date.now(), snr, thr: isFinite(thr) ? thr : 8, detected: !!det.detected });
+      trimBuf(snrBuf, windowSec * 1000);
+    }
+    const loc = body.intensity && body.intensity.example2_xy && body.intensity.example2_xy.location;
+    const score = Number(body.intensity && body.intensity.example2_xy && body.intensity.example2_xy.score);
+    if (Array.isArray(loc) && loc.length === 2 && loc.every(v => typeof v === 'number' && isFinite(v))) {
+      trailBuf.push({ t: Date.now(), x: loc[0], y: loc[1], score: isFinite(score) ? score : 1 });
+      trimBuf(trailBuf, 30000); // trail view fades dots over 30 s
+    }
+  }
+  async function pollRadar() {
+    const body = await getJson(URLS.radar + '?t=' + Date.now());
+    radarState = body;
+    recordRadarHistory(body);
+    const hz = Number(body.sensor_hz || 0);
+    setRate(body.stale ? 'stale' : hz.toFixed(1) + ' Hz', body.stale);
+    const det = body.person_detected ? 'target detected' : 'listening';
+    const staleNote = body.stale ? ` · ${String(body.stale_reason || 'stale').replace(/_/g, ' ')}` : '';
+    const detInfo = (body.intensity && body.intensity.example2_xy && body.intensity.example2_xy.detection) || {};
+    const snrNote = isFinite(Number(detInfo.snr_db)) ? ` · SNR ${Number(detInfo.snr_db).toFixed(1)} dB` : '';
+    setFoot(
+      `${det}${snrNote} · frame ${Number(body.frame_index || 0) + 1} · ${Math.round(Number(body.age_seconds || 0) * 1000)}ms old${staleNote}`,
+      `${Number(body.configured_hz || 0).toFixed(0)} Hz configured · ${body.target_count || 0} target(s)`
+    );
+  }
+  // Project the range–azimuth energy map onto the Example-2 XY grid. Unlike
+  // the binary X-Y Map this shows continuous energy, so weak returns that
+  // never passed the detection gate are still visible.
+  function xyEnergyMap(s) {
+    const ra = (s.maps || {}).range_azimuth;
+    const e2 = (s.intensity || {}).example2_xy || {};
+    if (!ra || !ra.values || !Array.isArray(ra.x) || !Array.isArray(ra.y)) return null;
+    const xAxis = e2.x_axis, yAxis = e2.y_axis;
+    if (!Array.isArray(xAxis) || !Array.isArray(yAxis) || !xAxis.length || !yAxis.length) return null;
+    const rows = xAxis.length, cols = yAxis.length;
+    const res = Math.abs(xAxis[1] - xAxis[0]) || 0.025;
+    const vals = new Array(rows * cols).fill(0);
+    for (let r = 0; r < ra.rows; r++) {
+      const range = +ra.y[r];
+      if (!isFinite(range)) continue;
+      for (let a = 0; a < ra.columns; a++) {
+        const ang = +ra.x[a] * Math.PI / 180;
+        if (!isFinite(ang)) continue;
+        const fwd = range * Math.cos(ang), lat = range * Math.sin(ang);
+        const row = Math.round(fwd / res), col = Math.round((lat - yAxis[0]) / res);
+        if (row < 0 || row >= rows || col < 0 || col >= cols) continue;
+        const idx = row * cols + col, v = +ra.values[r * ra.columns + a] || 0;
+        if (v > vals[idx]) vals[idx] = v;
+      }
+    }
+    return { rows, columns: cols, values_sparse: vals.flatMap((v, i) => v > 0 ? [[i, v]] : []), x_axis: xAxis, y_axis: yAxis };
+  }
+
+  function drawTrail(canvas) {
+    const { ctx, w, h } = fitCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    const e2 = (radarState && radarState.intensity && radarState.intensity.example2_xy) || {};
+    const xAxis = e2.x_axis || [0, 5], yAxis = e2.y_axis || [-5, 5];
+    if (!trailBuf.length) return false;
+    const x0 = xAxis[0], x1 = xAxis[xAxis.length - 1];
+    const y0 = yAxis[yAxis.length - 1], y1 = yAxis[0]; // mirrored lateral axis
+    const px = (lat) => pad + (lat - y0) / (y1 - y0 || 1) * (w - pad * 2);
+    const py = (fwd) => h - pad - (fwd - x0) / (x1 - x0 || 1) * (h - pad * 2);
+    ctx.strokeStyle = '#1b2a30';
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+    const now = Date.now();
+    for (const p of trailBuf) {
+      const age = Math.min(1, (now - p.t) / 30000);
+      const [r, g, b] = viridis(Math.max(0, Math.min(1, p.score)));
+      ctx.fillStyle = `rgba(${r},${g},${b},${(1 - age * 0.85).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(px(p.y), py(p.x), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawAxes(ctx, w, h, pad, yAxis.slice().reverse(), xAxis, 'Y / lateral (m)', 'X / forward (m)');
+    ctx.fillStyle = '#7d979c'; ctx.font = '10px ui-monospace,monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`${trailBuf.length} detections · fades over 30 s`, pad, pad - 12);
+    return true;
+  }
+
+  function drawSnr(canvas) {
+    const { ctx, w, h } = fitCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    if (snrBuf.length < 2) return false;
+    const tMax = snrBuf[snrBuf.length - 1].t, tMin = Math.max(snrBuf[0].t, tMax - windowSec * 1000);
+    const pts = snrBuf.filter(p => p.t >= tMin);
+    let vMax = -Infinity, vMin = Infinity, thr = 8;
+    for (const p of pts) { vMax = Math.max(vMax, p.snr, p.thr); vMin = Math.min(vMin, p.snr, 0); thr = p.thr; }
+    const span = vMax - vMin || 1;
+    const px = (t) => pad + (t - tMin) / (tMax - tMin || 1) * (w - pad * 2);
+    const py = (v) => pad + (1 - (v - vMin) / span) * (h - pad * 2);
+    ctx.strokeStyle = '#1b2a30'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#5c6f74'; ctx.font = '10px ui-monospace,monospace';
+    for (let i = 0; i <= 4; i++) {
+      const gy = pad + (h - pad * 2) * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(w - pad, gy); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText((vMax - span * i / 4).toFixed(1), pad - 6, gy + 3);
+    }
+    // threshold line
+    ctx.strokeStyle = '#f2a93b'; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(pad, py(thr)); ctx.lineTo(w - pad, py(thr)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#f2a93b'; ctx.textAlign = 'left';
+    ctx.fillText(`threshold ${thr.toFixed(1)} dB`, pad + 6, py(thr) - 5);
+    // SNR trace
+    ctx.beginPath();
+    pts.forEach((p, i) => { i ? ctx.lineTo(px(p.t), py(p.snr)) : ctx.moveTo(px(p.t), py(p.snr)); });
+    ctx.strokeStyle = '#4fd5cd'; ctx.lineWidth = 1.4; ctx.stroke();
+    // detected markers
+    ctx.fillStyle = '#238653';
+    for (const p of pts) if (p.detected) { ctx.fillRect(px(p.t) - 1, h - pad - 4, 2, 4); }
+    ctx.fillStyle = '#7d979c'; ctx.textAlign = 'left';
+    ctx.fillText('peak SNR vs detection threshold · green ticks = detected frames', pad, pad - 12);
+    return true;
+  }
+
+  function drawRadar() {
+    showStage('canvas');
+    const s = radarState || {};
+    let ok = false;
+    if (view === 'xy') {
+      ok = drawExample2(stageCanvas, s.intensity && s.intensity.example2_xy, denoiseOn('xy'));
+      if (!ok) showEmpty('Waiting for the native Example 2 map');
+    } else if (view === 'xye') {
+      ok = drawExample2(stageCanvas, xyEnergyMap(s), denoiseOn('xye'));
+      if (!ok) showEmpty('Waiting for range–azimuth energy — appears after the first processed frame');
+    } else if (view === 'traj') {
+      ok = drawTrail(stageCanvas);
+      if (!ok) showEmpty('No confirmed target locations yet — dots appear when the detector locks on');
+    } else if (view === 'snr') {
+      ok = drawSnr(stageCanvas);
+      if (!ok) showEmpty('Collecting SNR history — needs a few frames');
+    } else if (view === 'raw') {
+      ok = drawRangeProfile(stageCanvas, (s.maps || {}).range_profile);
+      if (!ok) showEmpty('Waiting for the raw range profile — appears after the first processed frame');
+    } else {
+      const key = { rd: 'range_doppler', ra: 'range_azimuth', re: 'range_elevation' }[view];
+      const labels = {
+        rd: ['Velocity (m/s)', 'Range (m)'],
+        ra: ['Azimuth (°)', 'Range (m)'],
+        re: ['Elevation (°)', 'Range (m)'],
+      }[view];
+      let map = (s.maps || {})[key];
+      if (map && denoiseOn(view)) map = denoiseDense(view, map, s.updated_at);
+      ok = drawDenseMap(stageCanvas, map, labels[0], labels[1]);
+      if (!ok) showEmpty('Waiting for radar maps — appear after the first processed frame');
+    }
+    if (ok) stageEmpty.style.display = 'none';
+  }
+
+  // Raw range profile {values: dB per range bin, x: range axis (m)}.
+  function drawRangeProfile(canvas, prof) {
+    const { ctx, w, h } = fitCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    if (!prof || !Array.isArray(prof.values) || !prof.values.length) return false;
+    const vals = prof.values, xs = prof.x || [];
+    let vMin = Infinity, vMax = -Infinity;
+    for (const v of vals) { if (isFinite(v)) { vMin = Math.min(vMin, v); vMax = Math.max(vMax, v); } }
+    if (!isFinite(vMin)) return false;
+    const span = vMax - vMin || 1;
+    ctx.strokeStyle = '#1b2a30'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#5c6f74'; ctx.font = '10px ui-monospace,monospace';
+    for (let i = 0; i <= 4; i++) {
+      const gy = pad + (h - pad * 2) * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(w - pad, gy); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText((vMax - span * i / 4).toFixed(0), pad - 6, gy + 3);
+    }
+    ctx.beginPath();
+    vals.forEach((v, i) => {
+      const x = pad + i / (vals.length - 1) * (w - pad * 2);
+      const y = pad + (1 - (v - vMin) / span) * (h - pad * 2);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.strokeStyle = '#4fd5cd'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#aebdc1'; ctx.textAlign = 'center';
+    const x0 = xs[0] || 0, x1 = xs[xs.length - 1] || vals.length;
+    for (let i = 0; i <= 5; i++) {
+      const x = pad + (w - pad * 2) * i / 5;
+      ctx.fillText((x0 + (x1 - x0) * i / 5).toFixed(1) + 'm', x, h - pad + 16);
+    }
+    ctx.fillStyle = '#7d979c'; ctx.textAlign = 'left';
+    ctx.fillText(`range-FFT energy ${vMin.toFixed(0)}–${vMax.toFixed(0)} dB · collapsed over Doppler + antennas`, pad, pad - 12);
+    return true;
+  }
+
+  // ---- CSI ----------------------------------------------------------------
+  let csiCursor = '', csiBuf = [], csiHz = 0;
+  async function pollCsi() {
+    const body = await getJson(URLS.csiTail + '?cursor=' + encodeURIComponent(csiCursor));
+    if (body.status !== 'success') { setRate('no CSI', true); showEmpty('Waiting for CSI packets'); return; }
+    if (body.minute) $('lab-minute').textContent = body.minute;
+    csiCursor = body.cursor || csiCursor;
+    const now = body.samples && body.samples.length ? body.samples[body.samples.length - 1][0] : 0;
+    for (const s of body.samples || []) csiBuf.push(s);
+    // Keep enough history for the larger of the display window and the
+    // rolling-variance window — nothing older is ever drawn.
+    const keepS = Math.max(windowSec, rollingWin + 2, 8);
+    if (now) csiBuf = csiBuf.filter(s => now - s[0] < keepS * 1e9);
+    if (csiBuf.length > 60000) csiBuf = csiBuf.slice(-60000); // hard cap
+    // measured rate over the last second of sample time
+    if (now) csiHz = csiBuf.filter(s => now - s[0] < 1e9).length;
+    setRate(csiHz + ' Hz', csiHz === 0);
+    setFoot(`${csiBuf.length} samples in window`, body.truncated ? 'catching up…' : 'live');
+    drawStage();
+  }
+  let csiSeriesCache = { key: '', view: '', denoise: false, series: [] };
+  function csiSeries() {
+    const key = csiBuf.length + ':' + (csiBuf.length ? csiBuf[csiBuf.length - 1][0] : 0);
+    if (csiSeriesCache.key === key && csiSeriesCache.view === view && csiSeriesCache.denoise === denoiseOn(view)) return csiSeriesCache.series;
+    const rxColors = ['#4fd5cd', '#f2a93b', '#a78bfa', '#f472b6'];
+    let series;
+    if (view === 'var') {
+      // rolling std over a trailing window, per receiver (settable, persisted)
+      const WIN = Math.max(0.1, rollingWin) * 1e9;
+      const byRx = new Map();
+      for (const s of csiBuf) { if (!byRx.has(s[1])) byRx.set(s[1], []); byRx.get(s[1]).push(s); }
+      series = [...byRx.entries()].map(([rx, arr]) => {
+        // O(n) sliding window with running sum/sumsq — the previous
+        // shift()+reduce() version was O(n·window) and stalled the page.
+        const out = [];
+        let lo = 0, sum = 0, sumsq = 0;
+        for (let i = 0; i < arr.length; i++) {
+          const v = arr[i][2];
+          sum += v; sumsq += v * v;
+          while (arr[i][0] - arr[lo][0] > WIN) {
+            const old = arr[lo][2];
+            sum -= old; sumsq -= old * old; lo++;
+          }
+          const n = i - lo + 1, m = sum / n;
+          out.push([arr[i][0], Math.sqrt(Math.max(0, sumsq / n - m * m))]);
+        }
+        return { rx, pts: out };
+      });
+    } else {
+      const byRx = new Map();
+      for (const s of csiBuf) { if (!byRx.has(s[1])) byRx.set(s[1], []); byRx.get(s[1]).push([s[0], s[2]]); }
+      series = [...byRx.entries()].map(([rx, pts]) => ({ rx, pts }));
+    }
+    if (denoiseOn(view)) {
+      series = series.map(s => ({ rx: s.rx, pts: emaSeries(s.pts, 0.3) }));
+    }
+    csiSeriesCache = { key, view, denoise: denoiseOn(view), series };
+    return series;
+  }
+
+  function drawCsiHeat() {
+    showStage('canvas');
+    if (!csiBuf.length) { showEmpty('Waiting for CSI packets'); return false; }
+    stageEmpty.style.display = 'none';
+    const { ctx, w, h } = fitCanvas(stageCanvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    const tMax = csiBuf[csiBuf.length - 1][0], tMin = tMax - windowSec * 1e9;
+    const rxIds = [...new Set(csiBuf.map(s => s[1]))].sort((a, b) => a - b);
+    const cols = 160, rows = Math.max(1, rxIds.length);
+    let vMin = Infinity, vMax = -Infinity;
+    for (const s of csiBuf) { vMin = Math.min(vMin, s[2]); vMax = Math.max(vMax, s[2]); }
+    const span = vMax - vMin || 1;
+    const grid = new Float32Array(rows * cols), cnt = new Float32Array(rows * cols);
+    for (const s of csiBuf) {
+      const c = Math.min(cols - 1, Math.max(0, Math.floor((s[0] - tMin) / (tMax - tMin || 1) * cols)));
+      const r = rxIds.indexOf(s[1]);
+      grid[r * cols + c] += s[2]; cnt[r * cols + c]++;
+    }
+    const img = heatImage('csiheat' + cols + 'x' + rows, rows, cols, (data) => {
+      for (let i = 0; i < rows * cols; i++) {
+        const v = cnt[i] ? (grid[i] / cnt[i] - vMin) / span : 0;
+        const [r, g, b] = viridis(cnt[i] ? v : 0);
+        const p = ((rows - 1 - Math.floor(i / cols)) * cols + i % cols) * 4;
+        data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = cnt[i] ? 255 : 40;
+      }
+    });
+    ctx.save(); ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, pad, pad, w - pad * 2, h - pad * 2); ctx.restore();
+    ctx.strokeStyle = 'rgba(221,232,234,.8)'; ctx.lineWidth = 1.2;
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.fillStyle = '#aebdc1'; ctx.font = '11px ui-monospace,monospace';
+    ctx.textAlign = 'center';
+    for (let i = 0; i <= 5; i++) {
+      const x = pad + (w - pad * 2) * i / 5;
+      ctx.fillText(((tMin + (tMax - tMin) * i / 5) / 1e9).toFixed(1) + 's', x, h - pad + 16);
+    }
+    ctx.textAlign = 'right';
+    rxIds.forEach((rx, i) => {
+      const y = pad + (h - pad * 2) * (1 - (i + 0.5) / rows);
+      ctx.fillText('rx' + rx, pad - 8, y + 4);
+    });
+    ctx.fillStyle = '#7d979c'; ctx.textAlign = 'left';
+    ctx.fillText(`amplitude ${vMin.toFixed(1)}–${vMax.toFixed(1)} · time × receiver`, pad, pad - 12);
+    return true;
+  }
+
+  function drawCsi() {
+    showStage('canvas');
+    if (!csiBuf.length) { showEmpty('Waiting for CSI packets'); return; }
+    stageEmpty.style.display = 'none';
+    const { ctx, w, h } = fitCanvas(stageCanvas);
+    ctx.clearRect(0, 0, w, h);
+    const pad = 44;
+    const tMax = csiBuf[csiBuf.length - 1][0], tMin = tMax - windowSec * 1e9;
+    const rxColors = ['#4fd5cd', '#f2a93b', '#a78bfa', '#f472b6'];
+    const series = csiSeries();
+    let vMin = Infinity, vMax = -Infinity;
+    for (const s of series) for (const p of s.pts) { vMin = Math.min(vMin, p[1]); vMax = Math.max(vMax, p[1]); }
+    if (!isFinite(vMin)) { showEmpty('Waiting for CSI packets'); return; }
+    const span = vMax - vMin || 1;
+    ctx.strokeStyle = '#1b2a30'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#5c6f74'; ctx.font = '10px ui-monospace,monospace';
+    for (let i = 0; i <= 4; i++) {
+      const gy = pad + (h - pad * 2) * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(w - pad, gy); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText((vMax - span * i / 4).toFixed(1), pad - 6, gy + 3);
+    }
+    ctx.textAlign = 'center';
+    for (let i = 0; i <= 5; i++) {
+      const x = pad + (w - pad * 2) * i / 5;
+      ctx.fillText(((tMin + (tMax - tMin) * i / 5) / 1e9).toFixed(1) + 's', x, h - pad + 16);
+    }
+    for (const s of series) {
+      ctx.beginPath();
+      s.pts.forEach((p, i) => {
+        const x = pad + (p[0] - tMin) / (tMax - tMin || 1) * (w - pad * 2);
+        const y = pad + (1 - (p[1] - vMin) / span) * (h - pad * 2);
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      });
+      ctx.strokeStyle = rxColors[s.rx % rxColors.length]; ctx.lineWidth = 1.4; ctx.stroke();
+    }
+    ctx.fillStyle = '#7d979c'; ctx.textAlign = 'left';
+    ctx.fillText(view === 'var' ? `rolling std · ${rollingWin.toFixed(1)} s window` : 'mean subcarrier amplitude', pad, pad - 12);
+  }
+
+  // ---- camera -------------------------------------------------------------
+  let camFrames = 0, camWindowStart = 0, camRetryTimer = null;
+  stageImg.addEventListener('load', () => {
+    stageEmpty.style.display = 'none';
+    const now = performance.now();
+    if (!camWindowStart) camWindowStart = now;
+    camFrames++;
+    if (now - camWindowStart > 2000) {
+      setRate((camFrames / ((now - camWindowStart) / 1000)).toFixed(1) + ' fps', false);
+      camFrames = 0; camWindowStart = now;
+    }
+    if (sensor === 'camera') stageImg.src = URLS.cam + '?t=' + Date.now();
+  });
+  stageImg.addEventListener('error', () => {
+    if (sensor !== 'camera') return;
+    setRate('no camera', true);
+    showEmpty('Waiting for camera frames — retrying…');
+    // A 404 while the live collector is still starting must not kill the
+    // stream — keep retrying until frames arrive or the tab is switched.
+    clearTimeout(camRetryTimer);
+    camRetryTimer = setTimeout(() => {
+      if (sensor === 'camera') stageImg.src = URLS.cam + '?t=' + Date.now();
+    }, 1000);
+  });
+  function startCamera() {
+    showStage('img');
+    camFrames = 0; camWindowStart = 0;
+    clearTimeout(camRetryTimer);
+    setFoot('refreshing as fast as the camera produces frames', '');
+    stageImg.src = URLS.cam + '?t=' + Date.now();
+  }
+
+  // ---- sense hat ----------------------------------------------------------
+  // Backend rows use acceleration/gyroscope/compass ({x,y,z} dicts); the
+  // series payload carries precomputed magnitudes (accel_g, gyro_rads,
+  // compass_ut). Older captures may use *_raw keys — accept both.
+  const mag = (v) => v && typeof v === 'object' ? Math.hypot(+v.x || 0, +v.y || 0, +v.z || 0) : null;
+  const vec = (row, ...keys) => { for (const k of keys) { const m = mag(row && row[k]); if (m != null) return m; } return null; };
+  const senseBuf = []; // {t, temperature_c, humidity_percent, pressure_mbar, accel_g, gyro_rads, compass_ut}
+  let senseLastT = 0;
+  function recordSense(body) {
+    for (const s of body.series || []) {
+      const t = Number(s.t || 0);
+      if (t && t <= senseLastT) continue;
+      if (t) senseLastT = t;
+      senseBuf.push({
+        t: t || Date.now() * 1e6,
+        temperature_c: s.temperature_c, humidity_percent: s.humidity_percent,
+        pressure_mbar: s.pressure_mbar,
+        accel_g: s.accel_g != null ? s.accel_g : vec(s, 'acceleration', 'accelerometer_raw'),
+        gyro_rads: s.gyro_rads != null ? s.gyro_rads : vec(s, 'gyroscope', 'gyroscope_raw'),
+        compass_ut: s.compass_ut != null ? s.compass_ut : vec(s, 'compass', 'compass_raw'),
+      });
+    }
+    // Only the viewed window is kept — older samples are never drawn.
+    const cutoff = senseLastT - windowSec * 1e9;
+    let drop = 0;
+    while (drop < senseBuf.length && senseBuf[drop].t < cutoff) drop++;
+    if (drop) senseBuf.splice(0, drop);
+  }
+  function drawSenseSparks() {
+    document.querySelectorAll('.sense-spark').forEach((cv) => {
+      const key = cv.dataset.key;
+      const pts = senseBuf.map(s => [s.t, +s[key]]).filter(p => isFinite(p[1]));
+      const { ctx, w, h } = fitCanvas(cv);
+      ctx.clearRect(0, 0, w, h);
+      if (pts.length < 2) return;
+      let lo = Infinity, hi = -Infinity;
+      for (const p of pts) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
+      const sp = hi - lo || 1;
+      const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = (p[0] - t0) / (t1 - t0 || 1) * w, y = h - 6 - (p[1] - lo) / sp * (h - 12);
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      });
+      ctx.strokeStyle = '#4fd5cd'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = '#5c6f74'; ctx.font = '9px ui-monospace,monospace'; ctx.textAlign = 'left';
+      ctx.fillText(`${lo.toFixed(1)}–${hi.toFixed(1)}`, 4, 10);
+    });
+  }
+  async function pollSense() {
+    const body = await getJson(URLS.sense + '?t=' + Date.now());
+    if (body.status !== 'success' || !body.latest) {
+      setRate('absent', true); showEmpty('Sense HAT not present this minute'); return;
+    }
+    stageEmpty.style.display = 'none';
+    setRate('1 Hz', false);
+    const L = body.latest;
+    if (L.temperature_c != null) $('sense-temp').textContent = (+L.temperature_c).toFixed(1);
+    if (L.humidity_percent != null) $('sense-hum').textContent = (+L.humidity_percent).toFixed(1);
+    if (L.pressure_mbar != null) $('sense-pres').textContent = (+L.pressure_mbar).toFixed(1);
+    const acc = vec(L, 'acceleration', 'accelerometer_raw');
+    const gyr = vec(L, 'gyroscope', 'gyroscope_raw');
+    const cmp = vec(L, 'compass', 'compass_raw');
+    if (acc != null) { $('imu-acc').style.width = Math.min(100, acc / 2 * 100) + '%'; $('imu-acc-v').textContent = acc.toFixed(2); }
+    if (gyr != null) { $('imu-gyr').style.width = Math.min(100, gyr / 5 * 100) + '%'; $('imu-gyr-v').textContent = gyr.toFixed(2); }
+    if (cmp != null) { $('imu-mag').style.width = Math.min(100, cmp / 80 * 100) + '%'; $('imu-mag-v').textContent = cmp.toFixed(1); }
+    setFoot(`sample ${body.sample_count || '—'}`, body.minute || '');
+    recordSense(body);
+    drawSenseSparks();
+  }
+
+  // ---- sense hat LED matrix -------------------------------------------------
+  const hexToRgb = (hex) => {
+    const n = parseInt(String(hex).replace('#', ''), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  async function matrixCmd(payload) {
+    try {
+      await fetch('/api/sensehat/matrix', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    } catch (e) { /* HAT absent */ }
+  }
+
+  // Interactive 8x8 editor: click/drag paints with the picked color,
+  // right-click erases. Edits are pushed to the HAT in small batches.
+  const matrixGrid = $('matrix-grid');
+  const matrixCells = [];
+  let matrixDirty = new Map();   // index -> [r,g,b] pending push
+  let matrixFlushTimer = null;
+  let painting = false, erasing = false;
+  for (let i = 0; i < 64; i++) {
+    const cell = document.createElement('div');
+    cell.dataset.i = i;
+    cell.style.cssText = 'background:#000;border-radius:3px;cursor:crosshair;border:1px solid #1e3138';
+    matrixGrid.appendChild(cell);
+    matrixCells.push([0, 0, 0]);
+  }
+  function paintCell(cell, erase) {
+    const i = +cell.dataset.i;
+    const rgb = erase ? [0, 0, 0] : hexToRgb($('matrix-color').value);
+    matrixCells[i] = rgb;
+    cell.style.background = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    matrixDirty.set(i, rgb);
+    if (!matrixFlushTimer) {
+      matrixFlushTimer = setTimeout(() => {
+        matrixFlushTimer = null;
+        const pixels = [...matrixDirty.entries()].map(([idx, c]) => [idx % 8, Math.floor(idx / 8), ...c]);
+        matrixDirty = new Map();
+        if (pixels.length) matrixCmd({ pixels });
+      }, 120);
+    }
+  }
+  matrixGrid.addEventListener('pointerdown', (e) => {
+    const cell = e.target.closest('[data-i]');
+    if (!cell) return;
+    e.preventDefault();
+    painting = true; erasing = e.button === 2;
+    matrixGrid.setPointerCapture(e.pointerId);
+    paintCell(cell, erasing);
+  });
+  matrixGrid.addEventListener('pointermove', (e) => {
+    if (!painting) return;
+    const cell = document.elementFromPoint(e.clientX, e.clientY);
+    if (cell && cell.dataset && cell.dataset.i !== undefined) paintCell(cell, erasing);
+  });
+  window.addEventListener('pointerup', () => { painting = false; });
+  matrixGrid.addEventListener('contextmenu', (e) => e.preventDefault());
+  function matrixSetAll(pixels) {
+    for (let i = 0; i < 64; i++) {
+      const c = pixels && pixels[i] ? pixels[i] : [0, 0, 0];
+      matrixCells[i] = [+c[0] || 0, +c[1] || 0, +c[2] || 0];
+      matrixCells[i] = matrixCells[i].map(v => Math.max(0, Math.min(255, v)));
+      matrixGrid.children[i].style.background = `rgb(${matrixCells[i][0]},${matrixCells[i][1]},${matrixCells[i][2]})`;
+    }
+  }
+  async function matrixSyncFromDevice() {
+    try {
+      const body = await getJson('/api/sensehat/matrix');
+      if (body && body.success && Array.isArray(body.pixels)) {
+        matrixSetAll(body.pixels);
+        $('matrix-dim').checked = !!body.low_light;
+      }
+    } catch (e) { /* HAT absent */ }
+  }
+  $('matrix-fill').addEventListener('click', () => {
+    const rgb = hexToRgb($('matrix-color').value);
+    matrixSetAll(Array(64).fill(rgb));
+    matrixCmd({ color: rgb, low_light: $('matrix-dim').checked });
+  });
+  $('matrix-clear').addEventListener('click', () => { matrixSetAll(null); matrixCmd({ clear: true }); });
+  $('matrix-send').addEventListener('click', () => {
+    const text = $('matrix-text').value.trim();
+    if (text) matrixCmd({ text, color: hexToRgb($('matrix-color').value), low_light: $('matrix-dim').checked });
+  });
+  $('matrix-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('matrix-send').click(); });
+  $('matrix-dim').addEventListener('change', () => matrixCmd({ low_light: $('matrix-dim').checked }));
+
+  // ---- dispatcher ----------------------------------------------------------
+  function drawStage() {
+    if (sensor === 'radar') drawRadar();
+    else if (sensor === 'csi') { view === 'heat' ? drawCsiHeat() : drawCsi(); }
+    else if (sensor === 'camera') showStage('img');
+    else showStage('tiles');
+  }
+
+  // Render on the display's own cadence so high-rate feeds (CSI ~100 Hz,
+  // radar ~9 Hz) animate smoothly instead of jumping per fetch.
+  let rafId = null;
+  function startRenderLoop() {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    const tick = () => {
+      if (sensor === 'csi' || sensor === 'radar') drawStage();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startPolling() {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    clearTimeout(camRetryTimer);
+    stageImg.src = '';
+    radarState = null; csiBuf = []; csiCursor = ''; csiHz = 0;
+    snrBuf.length = 0; trailBuf.length = 0; lastRadarStamp = 0;
+    senseBuf.length = 0; senseLastT = 0;
+    resetDenoise();
+    setRate('— Hz', true); setFoot('—', '—');
+    showEmpty('Waiting for data');
+    syncControls();
+    drawStage();
+    const run = async (fn, ms) => {
+      if (pollTimer === null) return;
+      try { await fn(); } catch (e) { /* keep stale state */ }
+      pollTimer = setTimeout(() => run(fn, ms), document.hidden ? ms * 4 : ms);
+    };
+    if (sensor === 'radar') { pollTimer = 1; run(pollRadar, 90); }
+    else if (sensor === 'csi') { pollTimer = 1; run(pollCsi, 60); }
+    else if (sensor === 'camera') { pollTimer = 1; startCamera(); }
+    else { pollTimer = 1; matrixSyncFromDevice(); run(pollSense, 800); }
+  }
+
+  // ---- verdict strip --------------------------------------------------------
+  const verdictStrip = $('verdict-strip');
+  const POS = new Set(['occupied', 'present', 'presence', 'motion', 'person', 'human', 'occupied_room']);
+  (async function verdictLoop() {
+    try {
+      const body = await getJson(URLS.verdict + '?t=' + Date.now());
+      if (body.minute) $('lab-minute').textContent = body.minute;
+      const verdicts = body.verdicts || [];
+      if (verdicts.length) {
+        verdictStrip.innerHTML = verdicts.map(v => {
+          const cls = String(v.class || '').toLowerCase();
+          const pos = POS.has(cls);
+          const votes = v.window_votes ? ` · ${v.window_votes.positive}/${v.window_votes.total}` : '';
+          const conf = v.confidence != null ? ` · ${(v.confidence * 100).toFixed(0)}%` : '';
+          const label = v.status === 'ok' ? (v.class || '?') : (v.status || 'idle');
+          return `<span class="verdict-chip"><span class="verdict-dot ${v.status === 'ok' ? (pos ? 'pos' : 'neg') : 'idle'}"></span>${v.model || 'model'}: <b>${label}</b>${votes}${conf}</span>`;
+        }).join('');
+      }
+    } catch (e) { /* keep last */ }
+    setTimeout(verdictLoop, document.hidden ? 6000 : 1200);
+  })();
+
+  // ---- per-view controls ----------------------------------------------------
+  const DENOISE_VIEWS = new Set(['xy', 'xye', 'rd', 'ra', 're', 'amp', 'var']);
+  const HELP = {
+    xy: '<b>X-Y Map</b> — top-down view of the room. A bright blob is a confirmed detection: the pipeline only marks a cell when a peak stays above the SNR threshold for consecutive frames. Color shows how fresh the detection is (yellow = now, fading to purple over ~1 s). Forward = distance from the radar, lateral = left/right. No blob usually means the peak SNR is under the threshold — check Detection SNR.',
+    xye: '<b>X-Y Energy</b> — the raw beam-formed energy projected onto the room grid, before the detection gate. Bright regions are strong reflectors (walls, furniture, people). A person is a compact bright spot that moves; static clutter stays fixed. Use this to see weak returns the binary X-Y Map gates out.',
+    traj: '<b>Target trail</b> — confirmed target positions over the last 30 s. Each dot is one detection; color is the decayed confidence score, and dots fade with age. A person walking shows a moving trail; a stationary sitter shows a tight cluster.',
+    snr: '<b>Detection SNR</b> — the strongest peak\'s margin above the frame noise floor, per frame. The dashed line is the detection threshold: a frame only counts as a detection when the trace crosses it and stays coherent for 2+ frames. If the trace hovers just under the line, lower the threshold to make the sensor more sensitive.',
+    rd: '<b>Range–Doppler</b> — distance (vertical) vs radial velocity (horizontal). A moving person is a bright blob away from the 0 m/s column; the faster they move toward/away, the further left/right. Static objects pile up at 0 m/s.',
+    ra: '<b>Range–Azimuth</b> — distance (vertical) vs angle (horizontal). A bright spot is reflected energy at that range and bearing; a person is a localized blob, walls are long horizontal bands.',
+    re: '<b>Range–Elevation</b> — distance (vertical) vs up/down angle (horizontal). Separates floor-level returns from ceiling and standing-height returns.',
+    amp: '<b>CSI Amplitude</b> — mean WiFi subcarrier amplitude per receiver over the last 6 s. Motion near the link path makes the traces wobble; a flat line means a static room (or a stalled feed).',
+    var: '<b>CSI Rolling variance</b> — 0.5 s rolling standard deviation per receiver. Sustained elevation = ongoing motion; brief spikes = transient disturbances.',
+    heat: '<b>CSI Amplitude heatmap</b> — time (horizontal) × receiver (vertical), color = amplitude. Vertical streaks are momentary disturbances; horizontal bands are persistent per-receiver offsets.',
+    frame: '<b>Camera</b> — live frame from the capture camera, refreshed as fast as frames are produced. Retries automatically while the live collector warms up.',
+    env: '<b>Sense HAT</b> — temperature, humidity, pressure and IMU magnitudes (accelerometer, gyroscope, compass) at ~1 Hz, each with a labeled history plot over the selected window. Below, the 8×8 LED matrix editor mirrors the HAT: click or drag to paint pixels with the picked color, right-click erases, Fill/Clear/Show control the whole matrix.',
+  };
+  const denoiseBtn = $('stage-denoise'), helpBtn = $('stage-help'), helpPanel = $('stage-help-panel'), sensCtl = $('stage-sens'), sensSlider = $('sens-slider'), sensVal = $('sens-val');
+  const winCtl = $('stage-window'), winSelect = $('window-select'), rollCtl = $('stage-roll'), rollSlider = $('roll-slider'), rollVal = $('roll-val');
+  const WINDOW_VIEWS = new Set(['snr', 'amp', 'var', 'heat', 'env']);
+  function syncControls() {
+    const canDenoise = DENOISE_VIEWS.has(view);
+    denoiseBtn.disabled = !canDenoise;
+    denoiseBtn.classList.toggle('active', canDenoise && denoiseOn(view));
+    denoiseBtn.setAttribute('aria-pressed', String(canDenoise && denoiseOn(view)));
+    sensCtl.style.display = sensor === 'radar' ? 'inline-flex' : 'none';
+    winCtl.style.display = WINDOW_VIEWS.has(view) ? 'inline-flex' : 'none';
+    rollCtl.style.display = view === 'var' ? 'inline-flex' : 'none';
+    helpPanel.innerHTML = HELP[view] || '';
+  }
+  denoiseBtn.addEventListener('click', () => {
+    if (!DENOISE_VIEWS.has(view)) return;
+    setDenoise(view, !denoiseOn(view));
+    syncControls();
+    drawStage();
+  });
+  helpBtn.addEventListener('click', () => {
+    const open = helpPanel.classList.toggle('open');
+    helpBtn.classList.toggle('active', open);
+    helpBtn.setAttribute('aria-expanded', String(open));
+  });
+  // Detection threshold → capture settings. The collector re-reads settings at
+  // every chunk boundary, so a change takes effect within ~1 s.
+  let sensSaveTimer = null;
+  sensSlider.addEventListener('input', () => {
+    sensVal.textContent = Number(sensSlider.value).toFixed(1) + ' dB';
+    clearTimeout(sensSaveTimer);
+    sensSaveTimer = setTimeout(async () => {
+      try {
+        await fetch('/api/capture-settings', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ radar_detection_threshold_db: Number(sensSlider.value) }),
+        });
+      } catch (e) { /* keep last */ }
+    }, 350);
+  });
+  (async function loadSens() {
+    try {
+      const body = await getJson('/api/capture-settings');
+      const cs = body.capture_settings || {};
+      const v = Number(cs.radar_detection_threshold_db);
+      if (isFinite(v)) { sensSlider.value = v; sensVal.textContent = v.toFixed(1) + ' dB'; }
+      const rw = Number(cs.csi_rolling_window_s);
+      if (isFinite(rw)) { rollingWin = Math.max(0.1, Math.min(10, rw)); rollSlider.value = rollingWin; rollVal.textContent = rollingWin.toFixed(1) + ' s'; }
+    } catch (e) { /* defaults */ }
+  })();
+
+  // Plot time window — localStorage only (display preference).
+  winSelect.value = String(windowSec);
+  winSelect.addEventListener('change', () => {
+    windowSec = Math.max(5, Math.min(120, Number(winSelect.value) || 30));
+    try { localStorage.setItem('lab-window-s', String(windowSec)); } catch (e) {}
+    drawStage();
+  });
+
+  // CSI rolling-variance window — persisted to capture settings so processed
+  // minutes use the same window.
+  let rollSaveTimer = null;
+  rollSlider.addEventListener('input', () => {
+    rollingWin = Number(rollSlider.value);
+    rollVal.textContent = rollingWin.toFixed(1) + ' s';
+    clearTimeout(rollSaveTimer);
+    rollSaveTimer = setTimeout(async () => {
+      try {
+        await fetch('/api/capture-settings', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ csi_rolling_window_s: rollingWin }),
+        });
+      } catch (e) { /* keep last */ }
+    }, 350);
+    drawStage();
+  });
+
+  $('stage-full').addEventListener('click', () => {
+    const stage = $('lab-stage');
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen();
+  });
+  document.addEventListener('fullscreenchange', drawStage);
+
+  window.addEventListener('resize', drawStage);
+
+  // Grey out tabs for sensors this device does not have. Detection is
+  // hardware-based on the backend; a fetch failure fails open (all online).
+  // Re-checked periodically so a sensor that comes online un-greys.
+  const SENSOR_KEY = { radar: 'dreamhat_radar', csi: 'esp32_csi', camera: 'usb_camera', sensehat: 'sense_hat' };
+  function sensorDetected(key, s) {
+    if (!s) return false;
+    // ever_seen = the device has produced radar samples at some point —
+    // proves the HAT is attached even while collection is paused, without
+    // false-positiving on SPI-only devices that never captured radar data.
+    if (key === 'dreamhat_radar') return !!(s.chip_online || s.online || s.ever_seen);
+    if (key === 'esp32_csi') return !!(s.online || (s.devices || []).length);
+    return !!(s.online || s.available);
+  }
+  async function refreshInventory() {
+    try {
+      const body = await getJson('/api/sensors');
+      const inventory = {};
+      for (const s of body.sensors || []) inventory[s.key] = s;
+      if (!Object.keys(inventory).length) return;
+      offlineSensors.clear();
+      for (const t of SENSORS) {
+        if (!sensorDetected(SENSOR_KEY[t.id], inventory[SENSOR_KEY[t.id]])) offlineSensors.add(t.id);
+      }
+      // Don't sit on a tab for hardware that isn't attached — jump to the
+      // first sensor that is actually online.
+      if (offlineSensors.has(sensor)) {
+        const next = SENSORS.find(t => !offlineSensors.has(t.id));
+        if (next) {
+          sensor = next.id;
+          view = next.views[0].id;
+          renderTabs();
+          startPolling();
+          return;
+        }
+        showEmpty('No sensors detected on this device');
+        setRate('no sensors', true);
+      }
+      renderTabs();
+    } catch (e) { /* fail open */ }
+  }
+  refreshInventory();
+  window.setInterval(() => { if (!document.hidden) refreshInventory(); }, 30000);
+
+  // Heartbeat: while this page is open the collector pauses minute
+  // collection + model inference and streams sensors at full rate.
+  function beatSession() { fetch('/api/live/session?sensor=' + sensor).catch(() => {}); }
+  beatSession();
+  window.setInterval(beatSession, 2000);
+
+  renderTabs();
+  startPolling();
+  startRenderLoop();
+})();
+</script>
+{% endblock %}

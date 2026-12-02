@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments (per-platform)
+.venv/
+venv/
+env/
+ENV/
+
+# Environment Variables
+.env
+.env.local
+.env.production
+
+# Data folder - device-specific, do not sync
+data/
+
+# Temporary files
+*.tmp
+*.temp
+/tmp/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Configuration files with sensitive data
+config/
+thoth_core/backend/button_config.json
+
+# Backup files
+*.backup
+*.bak
+
+# Service logs
+*.service.log
+logs/
+
+# Build artifacts (py2app, PyInstaller, Inno Setup)
+build/
+dist/
+*.spec.bak
+*.iconset/
+thoth_win/icon.ico
+
+# Node dashboard — the built bundle is committed (Pi installs via
+# pip git+https; no npm on the node) but its toolchain is not.
+node_modules/
+!thoth/dashboard/dist/
+dashboard/node_modules/
+
+# User model library - per-device runtime state
+models/user/

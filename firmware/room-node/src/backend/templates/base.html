@@ -1,0 +1,242 @@
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#11110f">
+    <title>{% block title %}{{ config.get('app_name', 'Thoth Device') }}{% endblock %}</title>
+    <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" type="image/x-icon">
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --portal-ink: #11110f;
+            --portal-paper: #f4f1e9;
+            --portal-panel: #faf8f2;
+            --portal-line: #c9c4b9;
+            --portal-muted: #6d6961;
+            --portal-success: #238653;
+            --portal-danger: #a63730;
+            --portal-radius: 14px;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            color: var(--portal-ink);
+            background: var(--portal-paper);
+            letter-spacing: -.01em;
+        }
+
+        a {
+            color: inherit;
+        }
+
+        input,
+        textarea,
+        select {
+            color: #0f172a;
+            background-color: #ffffff;
+        }
+
+        input::placeholder,
+        textarea::placeholder {
+            color: #94a3b8;
+            opacity: 1;
+        }
+
+        .btn {
+            padding-left: 1rem;
+            padding-right: 1rem;
+            padding-top: 0.5rem;
+            padding-bottom: 0.5rem;
+            border-radius: 999px;
+            font-weight: 500;
+            transition-property: background-color, border-color, color, fill, stroke, opacity, box-shadow, transform;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 200ms;
+        }
+        .btn-primary {
+            background-color: var(--portal-ink);
+            color: #ffffff;
+        }
+        .btn-primary:hover {
+            background-color: #34342f;
+        }
+        .btn-secondary {
+            background-color: #e5e7eb;
+            color: #1f2937;
+        }
+        .btn-secondary:hover {
+            background-color: #d1d5db;
+        }
+        .form-input {
+            width: 100%;
+            padding-left: 0.75rem;
+            padding-right: 0.75rem;
+            padding-top: 0.5rem;
+            padding-bottom: 0.5rem;
+            border-width: 1px;
+            border-color: var(--portal-line);
+            border-radius: 10px;
+            box-shadow: none;
+        }
+        .form-input:focus {
+            outline: 2px solid transparent;
+            outline-offset: 2px;
+            --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+            --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+            box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+            --tw-ring-opacity: 1;
+            --tw-ring-color: rgba(17, 17, 15, .14);
+            --tw-ring-offset-width: 2px;
+            border-color: var(--portal-ink);
+        }
+        .card {
+            background-color: var(--portal-panel);
+            color: var(--portal-ink);
+            border: 1px solid var(--portal-line);
+            border-radius: var(--portal-radius);
+            box-shadow: 0 14px 42px rgba(47,43,35,.055);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        button, .button { transition: background .18s ease, border-color .18s ease, color .18s ease; }
+        button:active, .button:active { transform: scale(.97); }
+        .apple-primary { background: #0071e3; color: white; box-shadow: 0 8px 20px -12px #0071e3; }
+        .apple-primary:hover { background: #0077ed; }
+        .apple-danger { background: #ff3b30; color: white; box-shadow: 0 8px 20px -12px #ff3b30; }
+        .apple-danger:hover { background: #e9342b; }
+        :focus-visible { outline: 3px solid rgba(17,17,15,.2); outline-offset: 3px; }
+        .site-header { background: rgba(17,17,15,.96); color: var(--portal-paper); border-bottom: 1px solid #353530; backdrop-filter: blur(18px); }
+        .site-title { display:flex; align-items:center; gap:10px; color:var(--portal-paper); font-size:15px; font-weight:700; letter-spacing:-.03em; }
+        .site-mark { width:28px; height:28px; display:grid; place-items:center; border:1px solid #878279; border-radius:50%; font-size:11px; }
+        .site-nav > a,.site-nav summary { color:#aaa69d!important; }
+        .site-nav > a:hover,.site-nav summary:hover { color:#fff!important; }
+        .site-menu { border:1px solid var(--portal-line); background:var(--portal-panel); color:var(--portal-ink); box-shadow:0 18px 50px rgba(17,17,15,.18); }
+        .site-menu a { border-radius:6px!important; }
+        .site-main { min-height:calc(100vh - 73px); }
+        .site-footer { color:var(--portal-muted); border-color:var(--portal-line); background:var(--portal-paper); }
+        .auth-card { overflow:hidden; border:1px solid var(--portal-line); border-radius:18px; background:var(--portal-panel); box-shadow:0 24px 80px rgba(47,43,35,.1); }
+        .auth-card-head { padding:30px 30px 22px; border-bottom:1px solid var(--portal-line); }
+        .auth-card-body { padding:28px 30px 32px; }
+        .auth-kicker { font:700 10px ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.18em; text-transform:uppercase; color:var(--portal-muted); }
+        .auth-card h1 { margin:8px 0 0; font-size:38px; letter-spacing:-.055em; }
+        .auth-card p { margin:8px 0 0; color:var(--portal-muted); font-size:13px; line-height:1.55; }
+        .auth-card label { display:block; margin:0 0 7px; color:#4e4b45; font-size:11px; font-weight:700; }
+        .skip-link { position:absolute; left:-9999px; top:0; z-index:100; background:var(--portal-ink); color:var(--portal-paper); padding:10px 16px; border-radius:0 0 10px 0; font-size:13px; font-weight:700; text-decoration:none; }
+        .skip-link:focus { left:0; }
+        @media (max-width: 767px) {
+            .site-nav { width: 100%; overflow-x: auto; padding-top: .75rem; }
+            .site-header-inner { flex-wrap: wrap; }
+        }
+    </style>
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="min-h-screen text-slate-950">
+    <a href="#main-content" class="skip-link">Skip to content</a>
+    <header class="site-header sticky top-0 z-20">
+        <div class="site-header-inner max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex justify-between items-center">
+            <a href="{{ url_for('status') }}" class="site-title"><span class="site-mark">T</span><span>Thoth</span>{% if session.get('username') %}<span id="health-dot" title="device health" style="width:9px;height:9px;border-radius:50%;background:#6d6961;margin-left:2px"></span>{% endif %}</a>
+            <nav class="site-nav flex items-center space-x-4" aria-label="Primary navigation">
+                <a href="{{ url_for('status') }}" class="text-sm">
+                    Home
+                </a>
+                {% if session.get('username') %}
+                <a href="{{ url_for('live_lab') }}" class="text-sm">Live</a>
+                <a href="{{ url_for('models_page') }}" class="text-sm">Models</a>
+                <details class="relative">
+                    <summary class="cursor-pointer list-none text-sm">More ▾</summary>
+                    <div class="site-menu absolute right-0 mt-3 w-52 p-2">
+                        <div class="px-3 py-2 text-xs font-semibold text-slate-500">{{ session.get('username', 'User') }}</div>
+                        <a href="{{ url_for('profile') }}" class="block px-3 py-2 text-sm hover:bg-gray-100">Profile</a>
+                        <a href="{{ url_for('settings') }}" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Settings</a>
+                        <a href="{{ url_for('connect') }}" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100">Connect</a>
+                        <a href="/logout" class="block rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-50">Logout</a>
+                    </div>
+                </details>
+                {% else %}
+                <a href="{{ url_for('login') }}" class="text-sm">
+                    Login
+                </a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content" class="site-main max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div role="alert" class="mb-4 p-4 rounded-md {% if category == 'error' %}bg-red-100 text-red-700{% else %}bg-green-100 text-green-700{% endif %}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer border-t mt-8">
+        <div class="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8 text-center text-sm text-slate-500">
+            <p>Thoth device dashboard</p>
+        </div>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/axios.min.js') }}"></script>
+    <script>
+        // CSRF protection for AJAX requests (disabled for now)
+        // const csrf_token = "";
+
+        // Utility functions
+        function showAlert(message, type = 'success') {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `mb-4 p-4 rounded-md ${
+                type === 'error' ? 'bg-rose-950 text-rose-200 border border-rose-800' : 'bg-emerald-950 text-emerald-200 border border-emerald-800'
+            }`;
+            alertDiv.textContent = message;
+
+            const main = document.querySelector('main');
+            main.insertBefore(alertDiv, main.firstChild);
+
+            setTimeout(() => {
+                alertDiv.remove();
+            }, 5000);
+        }
+
+        function handleError(error) {
+            console.error('Error:', error);
+            const message = error.response?.data?.message || error.message || 'An error occurred';
+            showAlert(message, 'error');
+        }
+
+        // Header health dot: green = healthy, amber = degraded captures in the
+        // last hour, red = health endpoint unreachable.
+        (function () {
+            const dot = document.getElementById('health-dot');
+            if (!dot) return;
+            async function poll() {
+                try {
+                    const r = await fetch('/api/health', { cache: 'no-store' });
+                    if (!r.ok) throw new Error('http ' + r.status);
+                    const h = await r.json();
+                    const degraded = (h.degraded_minutes_last_hour || 0) > 0;
+                    dot.style.background = degraded ? '#f2a93b' : '#238653';
+                    dot.title = degraded
+                        ? `${h.degraded_minutes_last_hour} degraded minute(s) in the last hour`
+                        : `healthy · ${h.revision || 'unknown rev'} · ${h.disk?.percent_used ?? '?'}% disk`;
+                } catch (e) {
+                    dot.style.background = '#a63730';
+                    dot.title = 'health endpoint unreachable';
+                }
+            }
+            poll();
+            setInterval(poll, 30000);
+        })();
+    </script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

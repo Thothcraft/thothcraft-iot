@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+
+{% block title %}Live {{ kind|upper }} - {{ super() }}{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+<script src="{{ url_for('static', filename='js/capture_playback.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+{% set kind_label = 'Video' if kind == 'video' else 'Radar' %}
+<div class="space-y-6">
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <div>
+                <div class="text-xs uppercase tracking-[0.22em] text-slate-500">Live view</div>
+                <h1 class="mt-1 text-3xl font-semibold text-slate-950">{{ kind_label }} stream</h1>
+                <p class="mt-2 text-sm leading-6 text-slate-600">
+                    Current active minute: {{ active_minute or 'none' }}
+                </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <a href="{{ url_for('status') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    Dashboard
+                </a>
+                <a href="{{ url_for('status') }}#captures" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    Archive
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        {% if kind == 'video' %}
+        <div class="space-y-3">
+            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-black shadow-inner">
+                <img
+                    id="live-video-frame"
+                    class="w-full h-auto block"
+                    alt="Live video preview"
+                    src="{{ video_frame_url }}?t={{ now.timestamp() | int }}"
+                >
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+                <span>Current minute video preview refreshes automatically.</span>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="reload-video" class="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50">
+                        Refresh
+                    </button>
+                    {% if has_mp4 %}<a href="{{ video_url }}" target="_blank" class="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50">
+                        Open MP4
+                    </a>{% endif %}
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="space-y-4">
+            <div class="flex items-center justify-between text-sm text-slate-600">
+                <span>X / Y localization</span>
+                <span id="localization-updated">Waiting</span>
+            </div>
+            <div class="rounded-2xl border border-slate-200 p-3">
+                <div class="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">X / Y localization</div>
+                <div id="live-xy-tracking" class="h-[560px]"></div>
+            </div>
+        </div>
+        {% endif %}
+    </section>
+
+    {% if live_metrics %}
+    <section class="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-slate-100 shadow-sm">
+        <div class="flex items-center justify-between gap-4">
+            <div>
+                <div class="text-xs uppercase tracking-[0.22em] text-slate-500">Live metrics</div>
+                <h2 class="mt-1 text-xl font-semibold text-white">Current minute summary</h2>
+            </div>
+            <div class="text-xs text-slate-500">Updates with the active minute and reflects the current capture window.</div>
+        </div>
+        <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <div class="rounded-2xl border border-slate-800 bg-white/5 p-4">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Recorded window</div>
+                <div class="mt-2 text-2xl font-semibold text-white">{{ live_metrics.seconds_recorded|round(1) if live_metrics.seconds_recorded else 'N/A' }}s</div>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-white/5 p-4">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Video</div>
+                <div class="mt-2 text-lg font-semibold text-white">
+                    {{ live_metrics.video.duration_seconds|round(1) if live_metrics.video.duration_seconds else 'N/A' }}s
+                    {% if live_metrics.video.fps %} · {{ live_metrics.video.fps|round(1) }} fps{% endif %}
+                </div>
+                <div class="mt-1 text-sm text-slate-400">{{ live_metrics.video.data_shape or 'Unknown resolution' }}</div>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-white/5 p-4">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Localization</div>
+                <div class="mt-2 text-lg font-semibold text-white">{{ live_metrics.radar.frame_count }} frames</div>
+                <div class="mt-1 text-sm text-slate-400">{{ live_metrics.radar.data_shape or 'Unknown shape' }}</div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const kind = {{ kind|tojson }};
+const xyTrackingUrl = {{ xy_tracking_url|tojson }};
+const videoFrame = document.getElementById('live-video-frame');
+const videoReload = document.getElementById('reload-video');
+
+async function loadJson(url) {
+  const response = await fetch(`${url}?t=${Date.now()}`, {cache: 'no-store'});
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+  return response.json();
+}
+
+function refreshVideo() {
+  if (!videoFrame) return;
+  const base = {{ video_frame_url|tojson }};
+  videoFrame.src = `${base}?t=${Date.now()}`;
+}
+
+if (videoReload) {
+  videoReload.addEventListener('click', refreshVideo);
+}
+
+if (kind === 'video') {
+  setInterval(refreshVideo, 1200);
+} else {
+  const host = document.getElementById('live-xy-tracking');
+  const status = document.getElementById('localization-updated');
+  if (host && window.ThothPlayback) {
+    let lastUpdate = '';
+    let stopped = false;
+    const render = () => loadJson(xyTrackingUrl).then((payload) => {
+      const data = payload?.data || {};
+      const frames = Array.isArray(data.frames) ? data.frames : [];
+      const latestFrame = frames.length ? frames[frames.length - 1] : null;
+      const updateKey = `${payload?.minute || ''}:${data.updated || ''}:${latestFrame?.name || ''}`;
+      if (updateKey === lastUpdate) return false;
+      lastUpdate = updateKey;
+      const livePayload = {
+        ...payload,
+        data: {...data, frames: latestFrame ? [latestFrame] : []},
+      };
+      return ThothPlayback.renderAnimatedHeatmap(host, livePayload, {
+        title: data?.title || payload?.title || 'X/Y localization',
+        xLabel: data?.x_label || payload?.x_label || 'X',
+        yLabel: data?.y_label || payload?.y_label || 'Y',
+        uirevision: 'live-xy',
+      }).then(() => true);
+    }).then((updated) => {
+      if (updated && status) status.textContent = `Live · ${new Date().toLocaleTimeString()}`;
+    }).catch((error) => {
+      if (status) status.textContent = 'Localization unavailable';
+      if (!host.data) host.innerHTML = `<div class="flex h-full items-center justify-center rounded-2xl border border-dashed border-slate-300 text-sm text-slate-500">${String(error).replace(/[<>&]/g, '')}</div>`;
+    });
+    const poll = async () => {
+      await render();
+      if (!stopped) window.setTimeout(poll, document.hidden ? 1500 : 250);
+    };
+    window.addEventListener('pagehide', () => { stopped = true; }, {once: true});
+    poll();
+  }
+}
+</script>
+{% endblock %}

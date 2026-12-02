@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Settings - {{ super() }}{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+  <header><div class="text-xs uppercase tracking-widest text-gray-500">Settings</div><h1 class="mt-2 text-4xl font-semibold">Capture controls</h1><p class="mt-2 text-gray-600">Choose sensors and human-authored labels. Classification is performed only by models you explicitly enable on the Models page.</p></header>
+  <form id="settings-form" class="card space-y-4">
+    <label class="flex justify-between gap-4"><span><strong class="block">Portal uploads</strong><small class="text-gray-600">Allow thothHUB to request capture uploads.</small></span><input type="checkbox" name="portal_upload_allowed" {% if device_settings.portal_upload_allowed %}checked{% endif %}></label>
+    <label class="flex justify-between gap-4"><span><strong class="block">Cloud sync</strong><small class="text-gray-600">Allow capture data to be uploaded to your account.</small></span><input type="checkbox" name="cloud_sync_allowed" {% if device_settings.cloud_sync_allowed %}checked{% endif %}></label>
+    <fieldset class="border-t pt-4"><legend class="font-semibold">Human labels</legend><input class="form-input mt-2" name="labels" autocomplete="off" value="{{ device_settings.labels|join(', ') if device_settings.labels else '' }}" placeholder="bedroom, participant-01"></fieldset>
+    {% if csi_devices %}<fieldset class="border-t pt-4"><legend class="font-semibold">CSI receiver IDs</legend><div class="mt-2 grid gap-3 md:grid-cols-2">{% for port in csi_devices %}<label class="text-sm"><span class="font-mono text-xs">{{ port }}</span><input class="form-input mt-1" data-csi-port="{{ port }}" value="{{ device_settings.csi_device_ids.get(port, 'csi-' ~ loop.index) if device_settings.csi_device_ids else 'csi-' ~ loop.index }}"></label>{% endfor %}</div></fieldset>{% endif %}
+    <div class="flex items-center gap-3"><button class="btn btn-primary" type="submit">Save settings</button><a class="btn btn-secondary" href="{{ url_for('models_page') }}">Manage models</a><span id="save-status" class="text-sm text-gray-600" aria-live="polite"></span></div>
+  </form>
+  <section class="card space-y-3" aria-labelledby="hub-pairing-title">
+    <div id="hub-pairing-title" class="text-xs uppercase tracking-widest text-gray-500">thothHUB</div>
+    <p class="text-sm text-gray-600">Pair this device with your thothHUB account without entering your account password here.</p>
+    <div id="pairing-code" class="font-mono text-2xl tracking-[0.3em] {{ 'hidden' if not pairing_state }}">{{ pairing_state.code if pairing_state else '' }}</div>
+    <div class="flex items-center gap-3">
+      <button id="start-pairing" class="btn btn-primary {{ 'hidden' if hub_paired else '' }}" type="button">{{ 'New pairing code' if pairing_state else 'Re-pair with thothHUB' if pairing_required else 'Pair with thothHUB' }}</button>
+      <span id="pairing-state" class="text-sm text-gray-600" aria-live="polite">{{ 'Paired and connected' if hub_paired else 'Enter the code on the thothHUB Devices page.' if pairing_state else 'This account does not own the device yet. Generate a code to re-pair it.' if pairing_required else 'Not paired' }}</span>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const pairingButton=document.getElementById('start-pairing'),pairingCode=document.getElementById('pairing-code'),pairingState=document.getElementById('pairing-state');let pairingTimer=null;
+async function pollPairing(){try{const response=await fetch('/api/pairing/status',{cache:'no-store'}),body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.message||'Unable to check pairing');if(body.status==='paired'){pairingState.textContent='Paired and connected';pairingButton.classList.add('hidden');pairingCode.classList.add('hidden');window.clearInterval(pairingTimer);window.setTimeout(()=>window.location.reload(),700)}else if(body.status==='pending'){pairingState.textContent='Waiting for this code to be entered in thothHUB…'}else if(body.status==='expired'){pairingState.textContent='Pairing code expired. Generate a new one.';window.clearInterval(pairingTimer)}}catch(error){pairingState.textContent=error.message}}
+async function beginPairing(){pairingButton.disabled=true;pairingState.textContent='Creating a secure code…';try{const response=await fetch('/api/pairing/start',{method:'POST'}),body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.message||'Unable to start pairing');pairingCode.textContent=body.code;pairingCode.classList.remove('hidden');pairingButton.textContent='New pairing code';pairingState.textContent='Enter this code in thothHUB → Devices.';window.clearInterval(pairingTimer);pairingTimer=window.setInterval(pollPairing,3000)}catch(error){pairingState.textContent=error.message}finally{pairingButton.disabled=false}}
+pairingButton?.addEventListener('click',beginPairing);{% if pairing_state and not hub_paired %}pairingTimer=window.setInterval(pollPairing,3000);{% endif %}
+
+document.getElementById('settings-form').addEventListener('submit',async event=>{event.preventDefault();const target=event.currentTarget,payload={portal_upload_allowed:target.portal_upload_allowed.checked,cloud_sync_allowed:target.cloud_sync_allowed.checked,labels:target.labels.value.split(',').map(value=>value.trim()).filter(Boolean),csi_device_ids:Object.fromEntries([...target.querySelectorAll('[data-csi-port]')].map(input=>[input.dataset.csiPort,input.value.trim()]).filter(([,value])=>value))},status=document.getElementById('save-status');status.textContent='Saving…';try{const response=await fetch('/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.message||'Unable to save');const saved=body.settings||{};target.labels.value=(saved.labels||[]).join(', ');status.textContent=saved.sync_pending?'Saved locally · cloud sync pending':'Saved'}catch(error){status.textContent=error.message}});
+</script>
+{% endblock %}
