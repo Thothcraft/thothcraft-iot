@@ -1,0 +1,2 @@
+# Shell scripts must keep LF for the Linux toolchain (docker build).
+*.sh text eol=lf
