@@ -1,7 +1,7 @@
 # thothcraft-iot
 
 All thothcraft hardware in one repo — room sense nodes, ESP32 CSI, watch,
-earbuds, necklace, the whispy sensing framework and the RPi golden image.
+earbuds, necklace and the RPi golden image. Drivers: [whispy SDK](https://github.com/Thothcraft/whispy).
 
 | Component | Path |
 |---|---|
@@ -10,7 +10,6 @@ earbuds, necklace, the whispy sensing framework and the RPi golden image.
 | Watch (PineTime) | `firmware/watch` |
 | Earbuds (PineBuds) | `firmware/earbuds` |
 | Necklace (omi CV1, record-only) | `firmware/necklace` |
-| whispy sensing plugins | `sensing/whispy` |
 | Golden RPi image | `images/room-node` |
 
 Releases (RPi image, ESP32 bin, watch DFU zip): https://github.com/Thothcraft/thothcraft-iot/releases

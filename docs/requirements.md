@@ -17,7 +17,7 @@ inference lives in `thothcraft-brain` (edge profile); this repo produces
 | IOT-F7 | The necklace records audio only (no IMU), with an honest capture LED (green recording / blue muted) | necklace |
 | IOT-F8 | Earbuds expose the `thoth_wear` BLE service (wear state, controls) | earbuds |
 | IOT-F9 | All devices advertise `thoth*` names and are discoverable by service UUID (see `ble-contract.md`) | all |
-| IOT-F10 | Sensor/actuator drivers are whispy plugins installable independently via pip | sensing/whispy |
+| IOT-F10 | Sensor/actuator drivers are whispy plugins from the SDK repo (Thothcraft/whispy), installed via pip | room-node |
 | IOT-F11 | Room nodes execute actuation commands received from the edge brain (smart-home relays, Sense HAT) and report status | room-node |
 
 ## Non-functional requirements

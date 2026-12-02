@@ -1,7 +1,8 @@
 # thothcraft-iot — agent guide
 
-Monorepo for all thothcraft hardware: sense-node daemon, firmware, sensing
-plugins, and the golden RPi image. Every component was imported with full
+Monorepo for all thothcraft hardware: sense-node daemon, firmware and the
+golden RPi image. Sensor/actuator drivers come from the **whispy SDK**
+([Thothcraft/whispy](https://github.com/Thothcraft/whispy)). Every component was imported with full
 history (`git log -- firmware/watch` works). Requirements/design:
 [docs/requirements.md](docs/requirements.md), [docs/design.md](docs/design.md).
 
@@ -14,7 +15,6 @@ history (`git log -- firmware/watch` works). Requirements/design:
 | `firmware/watch` | PineTime watch — InfiniTime fork | Thothcraft/thothWatch (`thoth-1.16`) |
 | `firmware/earbuds` | PineBuds — EriksPineBuds fork, `thoth_wear` BLE service | Thothcraft/thothBuds |
 | `firmware/necklace` | omi CV1 pendant — **record-only** | omi `omi/firmware` |
-| `sensing/whispy` | sensor/actuator plugin framework + packages (`packages/*`) | gadm21/whispy |
 | `images/room-node` | golden RPi image pipeline | `_rpi` scripts |
 | `docs/` | requirements, design, BLE + MQTT contracts | — |
 
@@ -30,6 +30,6 @@ history (`git log -- firmware/watch` works). Requirements/design:
 - No LFS and no large binaries: images/datasets publish as GitHub release
   assets on this repo (`Thothcraft/thothcraft-iot/releases`). Historical LFS
   datasets were dropped during import (placeholders remain in old commits).
-- Python installs of whispy packages: `pip install "git+https://github.com/Thothcraft/thothcraft-iot#subdirectory=sensing/whispy/packages/<pkg>"`.
+- whispy packages install from the SDK repo: `pip install "git+https://github.com/Thothcraft/whispy#subdirectory=packages/<pkg>"`. Driver changes go there, not here.
 - Component-level CI under `firmware/*/.github` is inert (GitHub only runs
   root workflows); root workflows live in `.github/workflows/` with path filters.

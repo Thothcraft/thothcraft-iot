@@ -29,7 +29,7 @@ inference run on the edge brain (`thothcraft-brain`, `BRAIN_PROFILE=edge`).
 
 ### images/room-node
 raspios-lite (trixie, arm64) → loop-mount in WSL/Linux → qemu-aarch64 chroot →
-sparse clone of this repo (`firmware/room-node`, `sensing/whispy`) → run
+sparse clone of this repo (`firmware/room-node`) + whispy packages from the SDK repo → run
 `first-boot.sh` → enable SPI/I2C, `resize` in cmdline → shrink → `xz`.
 Output `Thoth-RPi-<ver>.img.xz` uploaded to this repo's releases.
 
@@ -50,9 +50,10 @@ and `app_thoth_wear` server.
 omi CV1 (nRF5340, Zephyr/NCS). Record-only build; capture LED states;
 MCUboot OTA with the SD-card caveat (`docs/cv1-bootloader.md`).
 
-### sensing/whispy
+### whispy SDK (external: Thothcraft/whispy)
 Plugin framework (`packages/whispy`) + per-device packages
-(`packages/whispy-sensor-*`, `whispy-actuator-*`). Contracts in `contracts/`.
+(`whispy-sensor-*`, `whispy-actuator-*`), contracts in `contracts/`. The room
+node pins and pip-installs them; image builds fetch from the SDK repo.
 
 ## Interfaces
 

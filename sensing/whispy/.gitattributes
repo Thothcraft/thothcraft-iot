@@ -1,4 +1,0 @@
-*.sh text eol=lf
-packaging/debian/postinst text eol=lf
-packaging/debian/prerm text eol=lf
-*.yml text eol=lf

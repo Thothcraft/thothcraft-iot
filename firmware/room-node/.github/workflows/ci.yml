@@ -21,7 +21,7 @@ jobs:
       # whispy isn't on PyPI — the node SDK lives in the public repo.
       - uses: actions/checkout@v4
         with:
-          repository: gadm21/whispy
+          repository: Thothcraft/whispy
           path: whispy
       - uses: actions/setup-python@v5
         with:
