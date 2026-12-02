@@ -1,0 +1,66 @@
+menu "Thoth unified CSI node"
+
+    choice THOTH_CSI_ROLE
+        prompt "Default node role (overridable at runtime via NVS/serial)"
+        default THOTH_CSI_ROLE_RECV
+        help
+            Compile-time default only. The stored NVS role wins when set;
+            change at runtime over the serial console:
+            `role=send` or `role=recv` (persists, reboots).
+
+        config THOTH_CSI_ROLE_RECV
+            bool "receiver — emits CSI_DATA/WIFI_DATA/BLE_DATA on UART"
+        config THOTH_CSI_ROLE_SEND
+            bool "transmitter — ESP-NOW probe broadcaster"
+        config THOTH_CSI_ROLE_ZB
+            bool "zigbee radio — raw 802.15.4 scan + broadcast on UART (ZB_DATA)"
+    endchoice
+
+    config THOTH_CSI_CHANNEL
+        int "Sensing channel (2.4 GHz)"
+        range 1 13
+        default 6
+        help
+            Channel the receiver anchors on and the sender transmits on.
+            Both roles must share the same channel.
+
+    config THOTH_CSI_PROBE_RATE_HZ
+        int "Requested CSI probe rate (packets per second)"
+        range 1 1000
+        default 100
+        depends on THOTH_CSI_ROLE_SEND || THOTH_CSI_ROLE_RECV
+        help
+            Requested ESP-NOW probe rate used by the sender role. Begin at
+            100 and measure receiver output_dropped/queue_depth before
+            increasing the load. Requested rate, not guaranteed.
+
+    config THOTH_CSI_SWEEP
+        bool "Sweep CSI across Wi-Fi channels (when not joined to an AP)"
+        default y
+        help
+            The sender hops THOTH_CSI_SWEEP_CHANNELS, dwelling
+            THOTH_CSI_SWEEP_DWELL_MS on each; every probe announces the
+            next channel + time left so receivers hop in lockstep.
+            Runtime override: console `sweep=0|1`. A board joined to an
+            AP (wifi=...) stays on the AP channel.
+
+    config THOTH_CSI_SWEEP_CHANNELS
+        string "Sweep channel list"
+        default "1,6,11"
+
+    config THOTH_CSI_SWEEP_DWELL_MS
+        int "Dwell per channel (ms)"
+        range 100 10000
+        default 500
+
+    config THOTH_CSI_PING_HZ
+        int "Gateway ping rate while joined to an AP (Hz)"
+        range 0 200
+        default 50
+        help
+            When the board has wifi= credentials and joins the AP, it
+            pings the gateway at this rate; every reply lands in the CSI
+            callback (the AP's BSSID passes the CSI filter). Runtime
+            override: console `ping=<hz>` (0 disables, persists).
+
+endmenu

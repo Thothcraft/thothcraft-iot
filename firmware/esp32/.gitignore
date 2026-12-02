@@ -1,0 +1,17 @@
+# ESP-IDF build output
+build/
+sdkconfig.old
+managed_components/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Python helpers
+__pycache__/
+*.pyc
+
+# build artifacts
+firmware/thoth_csi/build_win/
+flash_out.txt
