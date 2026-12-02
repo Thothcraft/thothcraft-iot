@@ -216,6 +216,10 @@ extern const struct prf_task_cbs *opb_configps_prf_itf_get(void);
 extern const struct prf_task_cbs *opb_eqps_prf_itf_get(void);
 #endif //(BLE_OPB_EQ_SERVER)
 
+#if (BLE_THOTH_WEAR_SERVER)
+extern const struct prf_task_cbs *thoth_wearps_prf_itf_get(void);
+#endif //(BLE_THOTH_WEAR_SERVER)
+
 #if (BLE_OTA)
 extern const struct prf_task_cbs *ota_prf_itf_get(void);
 #endif //(BLE_OTA)
@@ -646,6 +650,12 @@ static const struct prf_task_cbs *prf_itf_get(uint16_t task_id) {
     prf_cbs = opb_eqps_prf_itf_get();
     break;
 #endif //(BLE_OPB_EQ_SERVER)
+
+#if (BLE_THOTH_WEAR_SERVER)
+  case TASK_ID_THOTH_WEARPS:
+    prf_cbs = thoth_wearps_prf_itf_get();
+    break;
+#endif //(BLE_THOTH_WEAR_SERVER)
 
   default: /* Nothing to do */
     break;

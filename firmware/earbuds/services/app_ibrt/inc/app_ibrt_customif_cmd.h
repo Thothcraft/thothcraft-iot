@@ -34,6 +34,9 @@ typedef enum
 #ifdef __DUAL_MIC_RECORDING__
     APP_IBRT_CUSTOM_CMD_DMA_AUDIO     = APP_IBRT_CMD_BASE | APP_IBRT_CUSTOM_CMD_PREFIX | 0x05,
 #endif
+    // thothBuds: forward a thoth.wear gesture EVENT to the bud holding the
+    // gateway BLE link (payload: thoth_wear_event_t, 9 bytes).
+    APP_IBRT_CUSTOM_CMD_THOTH_EVENT = APP_IBRT_CMD_BASE|APP_IBRT_CUSTOM_CMD_PREFIX|0x06,
     //new customer cmd add here
 } app_ibrt_custom_cmd_code_e;
 
@@ -46,5 +49,6 @@ typedef struct
 void app_ibrt_customif_cmd_test(ibrt_custom_cmd_test_t *cmd_test);
 void app_ibrt_customif_test3_cmd_send(uint8_t *p_buff, uint16_t length);
 void app_ibrt_customif_test4_cmd_send(uint8_t *p_buff, uint16_t length);
+void app_ibrt_customif_thoth_event_send(uint8_t *p_buff, uint16_t length);
 
 #endif

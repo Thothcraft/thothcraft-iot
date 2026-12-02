@@ -112,7 +112,9 @@ void app_opb_config_add_server(void) {
 
     // Fill message
     req->operation = GAPM_PROFILE_TASK_ADD;
-    req->sec_lvl = PERM(SVC_AUTH, DISABLE); // No authentication required
+    // Encrypted (bonded) link required — Just Works pairing on a device
+    // without IO caps tops out at the UNAUTH level, so that is enforced.
+    req->sec_lvl = PERM(SVC_AUTH, UNAUTH);
     req->prf_task_id = TASK_ID_OPB_CONFIGPS;
     req->app_task = TASK_APP;
     req->start_hdl = 0; // Dynamically allocated

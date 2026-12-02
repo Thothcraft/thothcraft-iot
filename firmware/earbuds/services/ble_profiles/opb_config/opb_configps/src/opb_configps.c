@@ -73,7 +73,7 @@ const struct attm_desc_128 opb_configps_att_db[OPB_CONFIGPS_IDX_NB] = {
     [OPB_CONFIGPS_IDX_LEFT_CFG_CHAR] = {ATT_DECL_CHARACTERISTIC_UUID, PERM(RD, ENABLE), 0, 0},
     [OPB_CONFIGPS_IDX_LEFT_CFG_VAL] = {
         opb_config_left_char_uuid_128_content,
-        PERM(RD, ENABLE) | PERM(WRITE_REQ, ENABLE),
+        PERM(RD, UNAUTH) | PERM(WRITE_REQ, UNAUTH),
         PERM(RI, ENABLE) | PERM_VAL(UUID_LEN, PERM_UUID_128),
         OPB_CONFIGPS_MAX_LEN
     },
@@ -82,7 +82,7 @@ const struct attm_desc_128 opb_configps_att_db[OPB_CONFIGPS_IDX_NB] = {
     [OPB_CONFIGPS_IDX_RIGHT_CFG_CHAR] = {ATT_DECL_CHARACTERISTIC_UUID, PERM(RD, ENABLE), 0, 0},
     [OPB_CONFIGPS_IDX_RIGHT_CFG_VAL] = {
         opb_config_right_char_uuid_128_content,
-        PERM(RD, ENABLE) | PERM(WRITE_REQ, ENABLE),
+        PERM(RD, UNAUTH) | PERM(WRITE_REQ, UNAUTH),
         PERM(RI, ENABLE) | PERM_VAL(UUID_LEN, PERM_UUID_128),
         OPB_CONFIGPS_MAX_LEN
     },
@@ -100,7 +100,7 @@ const struct attm_desc_128 opb_configps_att_db[OPB_CONFIGPS_IDX_NB] = {
     [OPB_CONFIGPS_IDX_DEVICE_NAME_CHAR] = {ATT_DECL_CHARACTERISTIC_UUID, PERM(RD, ENABLE), 0, 0},
     [OPB_CONFIGPS_IDX_DEVICE_NAME_VAL] = {
         opb_config_device_name_char_uuid_128_content,
-        PERM(RD, ENABLE) | PERM(WRITE_REQ, ENABLE),
+        PERM(RD, UNAUTH) | PERM(WRITE_REQ, UNAUTH),
         PERM(RI, ENABLE) | PERM_VAL(UUID_LEN, PERM_UUID_128),
         32  // Max device name length
     },

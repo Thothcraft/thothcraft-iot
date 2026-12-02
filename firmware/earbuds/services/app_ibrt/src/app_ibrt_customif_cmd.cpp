@@ -28,6 +28,9 @@
 #include "app_recording_handle.h"
 #endif
 #include "apps.h"
+#if (BLE_APP_THOTH_WEAR)
+#include "app_thoth_wear_server.h"
+#endif
 #if defined(IBRT)
 /*
  * custom cmd handler add here, this is just a example
@@ -73,6 +76,11 @@ static void app_ibrt_customif_test3_cmd_send_handler(uint16_t rsp_seq,
 static void app_ibrt_customif_test4_cmd_send_handler(uint16_t rsp_seq,
                                                      uint8_t *p_buff,
                                                      uint16_t length);
+static void app_ibrt_customif_thoth_event_send_impl(uint8_t *p_buff,
+                                                    uint16_t length);
+static void app_ibrt_customif_thoth_event_handler(uint16_t rsp_seq,
+                                                  uint8_t *p_buff,
+                                                  uint16_t length);
 static const app_tws_cmd_instance_t g_ibrt_custom_cmd_handler_table[] = {
 #ifdef GFPS_ENABLED
     {APP_TWS_CMD_SHARE_FASTPAIR_INFO, "SHARE_FASTPAIR_INFO",
@@ -115,7 +123,37 @@ static const app_tws_cmd_instance_t g_ibrt_custom_cmd_handler_table[] = {
      app_ibrt_customif_test4_cmd_send, app_ibrt_customif_test4_cmd_send_handler,
      0, app_ibrt_custom_cmd_rsp_timeout_handler_null,
      app_ibrt_custom_cmd_rsp_handler_null},
+    {APP_IBRT_CUSTOM_CMD_THOTH_EVENT, "TWS_CMD_THOTH_EVENT",
+     app_ibrt_customif_thoth_event_send_impl,
+     app_ibrt_customif_thoth_event_handler, 0,
+     app_ibrt_custom_cmd_rsp_timeout_handler_null,
+     app_ibrt_custom_cmd_rsp_handler_null},
 };
+
+// thothBuds — gesture forward (non-master → master, see
+// app_thoth_wear_on_gesture). Fire-and-forget: a dropped tap is less
+// harmful than a duplicated one.
+void app_ibrt_customif_thoth_event_send(uint8_t *p_buff, uint16_t length) {
+  tws_ctrl_send_cmd(APP_IBRT_CUSTOM_CMD_THOTH_EVENT, p_buff, length);
+}
+
+static void app_ibrt_customif_thoth_event_send_impl(uint8_t *p_buff,
+                                                    uint16_t length) {
+  app_ibrt_send_cmd_without_rsp(APP_IBRT_CUSTOM_CMD_THOTH_EVENT, p_buff,
+                                length);
+}
+
+static void app_ibrt_customif_thoth_event_handler(uint16_t rsp_seq,
+                                                  uint8_t *p_buff,
+                                                  uint16_t length) {
+#if (BLE_APP_THOTH_WEAR)
+  if (length >= sizeof(thoth_wear_event_t)) {
+    app_thoth_wear_emit_forwarded_event((const thoth_wear_event_t *)p_buff);
+  }
+#else
+  TRACE(1, "%s: thoth.wear disabled, dropping %d bytes", __func__, length);
+#endif
+}
 
 int app_ibrt_customif_cmd_table_get(void **cmd_tbl, uint16_t *cmd_size) {
   *cmd_tbl = (void *)&g_ibrt_custom_cmd_handler_table;

@@ -4,6 +4,7 @@ cur_dir := $(dir $(lastword $(MAKEFILE_LIST)))
 obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)datapath/datapathps/src/*.c))
 obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)opb_config/opb_configps/src/*.c))
 obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)opb_eq/opb_eqps/src/*.c))
+obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)thoth_wear/thoth_wearps/src/*.c))
 obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)hrp/hrps/src/*.c))
 obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)hogp/hogpbh/src/*.c))
 obj_c += $(patsubst $(cur_dir)%,%,$(wildcard $(cur_dir)hogp/hogpd/src/*.c))
@@ -85,6 +86,9 @@ subdir-ccflags-y += \
 	-Iservices/ble_profiles/opb_eq/opb_eqps/api/ \
 	-Iservices/ble_profiles/opb_eq/opb_eqps/src/ \
 	-Iservices/ble_profiles/opb_eq/ \
+	-Iservices/ble_profiles/thoth_wear/thoth_wearps/api/ \
+	-Iservices/ble_profiles/thoth_wear/thoth_wearps/src/ \
+	-Iservices/ble_profiles/thoth_wear/ \
 	-Iservices/app_opb_config/ \
 	-Iservices/app_opb_eq/ \
 	-Iservices/ble_app/app_main/ \

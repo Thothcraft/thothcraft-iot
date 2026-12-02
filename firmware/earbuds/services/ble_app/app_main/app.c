@@ -70,6 +70,10 @@
 #include "app_opb_eq_server.h" // OpenPineBuds EQ Server Application Definitions
 #endif                         //(BLE_APP_OPB_EQ)
 
+#if (BLE_APP_THOTH_WEAR)
+#include "app_thoth_wear_server.h" // Thoth wearable service Application Definitions
+#endif                            //(BLE_APP_THOTH_WEAR)
+
 #if (BLE_APP_DIS)
 #include "app_dis.h" // Device Information Service Application Definitions
 #endif               //(BLE_APP_DIS)
@@ -270,6 +274,9 @@ enum appm_svc_list {
 #if (BLE_APP_OPB_EQ)
   APPM_SVC_OPB_EQ,
 #endif //(BLE_APP_OPB_EQ)
+#if (BLE_APP_THOTH_WEAR)
+  APPM_SVC_THOTH_WEAR,
+#endif //(BLE_APP_THOTH_WEAR)
 #if (BLE_APP_VOICEPATH)
   APPM_SVC_VOICEPATH,
 #ifdef BISTO_ENABLED
@@ -349,6 +356,9 @@ static const appm_add_svc_func_t appm_add_svc_func_list[APPM_SVC_LIST_STOP] = {
 #if (BLE_APP_OPB_EQ)
     (appm_add_svc_func_t)app_opb_eq_add_server,
 #endif //(BLE_APP_OPB_EQ)
+#if (BLE_APP_THOTH_WEAR)
+    (appm_add_svc_func_t)app_thoth_wear_add_server,
+#endif //(BLE_APP_THOTH_WEAR)
 #if (BLE_APP_VOICEPATH)
     (appm_add_svc_func_t)app_ble_voicepath_add_svc,
 #ifdef BISTO_ENABLED
@@ -521,6 +531,10 @@ void appm_init() {
   // OpenPineBuds EQ Server Module
   app_opb_eq_server_init();
 #endif //(BLE_APP_OPB_EQ)
+#if (BLE_APP_THOTH_WEAR)
+  // Thoth wearable (thoth.wear/v1) Server Module
+  app_thoth_wear_server_init();
+#endif //(BLE_APP_THOTH_WEAR)
 #if (BLE_APP_AI_VOICE)
   // AI Voice Module
   app_ai_init();

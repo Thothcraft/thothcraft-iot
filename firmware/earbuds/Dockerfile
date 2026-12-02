@@ -1,5 +1,10 @@
 FROM debian:bullseye-slim AS base
 
+# bullseye is EOL — deb.debian.org/security.debian.org 404; archive.debian.org
+# still serves the frozen release.
+RUN sed -i 's|deb.debian.org|archive.debian.org|g; s|security.debian.org|archive.debian.org|g' /etc/apt/sources.list \
+    && printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/99archive
+
 FROM base AS rust_build
 
 LABEL org.opencontainers.image.authors = "Ben V. Brown <ralim@ralimtek.com>, Dom Rodriguez <shymega@shymega.org.uk>"

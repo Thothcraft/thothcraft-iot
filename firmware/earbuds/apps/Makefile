@@ -41,6 +41,8 @@ subdir-ccflags-y += -Iapps/apptester \
 					-Iservices/ble_app/app_datapath \
 					-Iservices/ble_profiles/opb_config \
 					-Iservices/ble_profiles/opb_eq \
+					-Iservices/ble_profiles/thoth_wear \
+					-Iservices/ble_app/app_thoth_wear \
 					-Iutils/list \
 					-Iutils/heap \
 					-Iservices/multimedia/audio/process/filters/include

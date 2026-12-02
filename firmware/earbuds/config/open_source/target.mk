@@ -19,6 +19,10 @@ export USER_SECURE_BOOT	?= 0
 # enable:1
 # disable:0
 
+# thothBuds: SMP/bonding — the thoth.wear + opb_config characteristics are
+# gated on an encrypted link (Just Works; no IO caps on a bud).
+export BLE_SECURITY_ENABLED ?= 1
+
 WATCHER_DOG ?= 0
 
 DEBUG_PORT  ?= 1

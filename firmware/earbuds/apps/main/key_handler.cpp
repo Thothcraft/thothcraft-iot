@@ -57,6 +57,9 @@
 
 #include "app_anc.h"
 #include "app_opb_config.h"
+#if (BLE_APP_THOTH_WEAR)
+#include "app_thoth_wear_server.h"
+#endif
 
 extern struct BT_DEVICE_T app_bt_device;
 
@@ -125,9 +128,37 @@ void send_enable_disable_anc(void) {
   app_ibrt_if_start_user_action(action, sizeof(action));
 }
 
+void execute_button_action_for(opb_button_action_t action, opb_gesture_t gesture, bool is_left);
+
 // Execute configured action based on action code
 void execute_button_action(opb_button_action_t action) {
+  execute_button_action_for(action, OPB_GESTURE_SINGLE_TAP, app_tws_is_left_side());
+}
+
+void execute_button_action_for(opb_button_action_t action, opb_gesture_t gesture, bool is_left) {
   TRACE(1, "[KEY] Executing action: %d", action);
+
+#if (BLE_APP_THOTH_WEAR)
+  // Thoth gateway actions never act locally: the bud reports the gesture
+  // and the gateway (phone / node) decides. Stock actions fall through
+  // (the hook may still mirror them when the gateway asked for all).
+  {
+    static const thoth_gesture_t kGestureMap[] = {
+        THOTH_GESTURE_SINGLE_TAP, THOTH_GESTURE_DOUBLE_TAP,
+        THOTH_GESTURE_TRIPLE_TAP, THOTH_GESTURE_LONG_PRESS};
+    thoth_gesture_t tg = (gesture < sizeof(kGestureMap) / sizeof(kGestureMap[0]))
+                             ? kGestureMap[gesture]
+                             : THOTH_GESTURE_NONE;
+    if (app_thoth_wear_on_gesture(is_left, tg, (uint16_t)action)) {
+      return;
+    }
+  }
+#else
+  if (OPB_ACTION_IS_THOTH(action)) {
+    TRACE(1, "[KEY] Thoth action %d without thoth.wear service", action);
+    return;
+  }
+#endif
 
   switch (action) {
     case OPB_ACTION_NONE:
@@ -173,7 +204,7 @@ void app_key_single_tap(APP_KEY_STATUS *status, void *param) {
   bool is_left = app_tws_is_left_side();
   TRACE(1, "Handling %s as %s bud", __func__, is_left ? "left" : "right");
   opb_button_action_t action = app_opb_config_get_action(is_left, OPB_GESTURE_SINGLE_TAP);
-  execute_button_action(action);
+  execute_button_action_for(action, OPB_GESTURE_SINGLE_TAP, is_left);
 }
 void app_key_double_tap(APP_KEY_STATUS *status, void *param) {
   TRACE(2, "%s event %d", __func__, status->event);
@@ -182,7 +213,7 @@ void app_key_double_tap(APP_KEY_STATUS *status, void *param) {
   bool is_left = app_tws_is_left_side();
   TRACE(1, "Handling %s as %s bud", __func__, is_left ? "left" : "right");
   opb_button_action_t action = app_opb_config_get_action(is_left, OPB_GESTURE_DOUBLE_TAP);
-  execute_button_action(action);
+  execute_button_action_for(action, OPB_GESTURE_DOUBLE_TAP, is_left);
 }
 
 void app_key_triple_tap(APP_KEY_STATUS *status, void *param) {
@@ -192,7 +223,7 @@ void app_key_triple_tap(APP_KEY_STATUS *status, void *param) {
   bool is_left = app_tws_is_left_side();
   TRACE(1, "Handling %s as %s bud", __func__, is_left ? "left" : "right");
   opb_button_action_t action = app_opb_config_get_action(is_left, OPB_GESTURE_TRIPLE_TAP);
-  execute_button_action(action);
+  execute_button_action_for(action, OPB_GESTURE_TRIPLE_TAP, is_left);
 }
 void app_key_quad_tap(APP_KEY_STATUS *status, void *param) {
   TRACE(2, "%s event %d", __func__, status->event);
@@ -211,7 +242,7 @@ void app_key_long_press_down(APP_KEY_STATUS *status, void *param) {
   bool is_left = app_tws_is_left_side();
   TRACE(1, "Handling %s as %s bud", __func__, is_left ? "left" : "right");
   opb_button_action_t action = app_opb_config_get_action(is_left, OPB_GESTURE_LONG_PRESS);
-  execute_button_action(action);
+  execute_button_action_for(action, OPB_GESTURE_LONG_PRESS, is_left);
 }
 
 void app_key_reboot(APP_KEY_STATUS *status, void *param) {

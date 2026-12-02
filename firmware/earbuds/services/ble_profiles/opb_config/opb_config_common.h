@@ -25,8 +25,19 @@ typedef enum {
     OPB_ACTION_ANC_OFF = 0x000D,
     OPB_ACTION_CUSTOM_1 = 0x000E,
     OPB_ACTION_CUSTOM_2 = 0x000F,
+    // Thoth gateway actions (thoth.wear/v1) — the bud emits an EVENT
+    // notification instead of acting locally; the gateway decides.
+    OPB_ACTION_THOTH_VOICE_TOGGLE = 0x0010,
+    OPB_ACTION_THOTH_VOICE_END = 0x0011,
+    OPB_ACTION_THOTH_CONTEXT = 0x0012,
+    OPB_ACTION_THOTH_AUTOMATION_1 = 0x0013,
+    OPB_ACTION_THOTH_AUTOMATION_2 = 0x0014,
+    OPB_ACTION_THOTH_AUTOMATION_3 = 0x0015,
     OPB_ACTION_MAX,
 } opb_button_action_t;
+
+#define OPB_ACTION_IS_THOTH(a) \
+    ((a) >= OPB_ACTION_THOTH_VOICE_TOGGLE && (a) < OPB_ACTION_MAX)
 
 // Configuration for one earbud (16 bytes - matches GATT spec)
 typedef struct __attribute__((packed)) {

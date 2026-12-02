@@ -30,6 +30,8 @@
 #define CFG_PRF_OPB_CONFIG
 #define CFG_APP_OPB_EQ
 #define CFG_PRF_OPB_EQ
+#define CFG_APP_THOTH_WEAR
+#define CFG_PRF_THOTH_WEAR
 
 #define FAST_PAIR_REV_1_0 0
 #define FAST_PAIR_REV_2_0 1
@@ -126,6 +128,13 @@
 #else // defined(CFG_APP_OPB_EQ)
 #define BLE_APP_OPB_EQ 0
 #endif // defined(CFG_APP_OPB_EQ)
+
+/// Thoth wearable service (thoth.wear/v1) Application
+#if defined(CFG_APP_THOTH_WEAR)
+#define BLE_APP_THOTH_WEAR 1
+#else // defined(CFG_APP_THOTH_WEAR)
+#define BLE_APP_THOTH_WEAR 0
+#endif // defined(CFG_APP_THOTH_WEAR)
 
 /// HID Application
 #if defined(CFG_APP_HID)

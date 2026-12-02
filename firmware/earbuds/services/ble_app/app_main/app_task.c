@@ -107,6 +107,10 @@
 #include "app_gfps.h" // google fast pair service provider
 #include "gfps_provider_task.h"
 #endif // (BLE_APP_GFPS)
+
+#if (BLE_APP_THOTH_WEAR)
+#include "app_thoth_wear_server.h" // Thoth wearable service Application
+#endif // (BLE_APP_THOTH_WEAR)
 #ifdef BLE_APP_AM0
 #include "am0_app.h" // Audio Mode 0 Application
 #endif               // defined(BLE_APP_AM0)
@@ -907,6 +911,14 @@ static int appm_msg_handler(ke_msg_id_t const msgid, void *param,
     msg_pol = appm_get_handler(&app_gfps_table_handler, msgid, param, src_id);
   } break;
 #endif
+
+#if (BLE_APP_THOTH_WEAR)
+  case (TASK_ID_THOTH_WEARPS): {
+    // Thoth wearable (thoth.wear/v1) — CONTROL writes, CCC state changes
+    msg_pol = appm_get_handler(&app_thoth_wear_table_handler, msgid, param,
+                               src_id);
+  } break;
+#endif //(BLE_APP_THOTH_WEAR)
 
   default: {
 #if (BLE_APP_HT)

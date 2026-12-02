@@ -103,8 +103,8 @@ const struct HAL_KEY_GPIOKEY_CFG_T cfg_hw_gpio_key_cfg[CFG_HW_GPIOKEY_NUM] = {
 
 // bt config
 // const char *BT_LOCAL_NAME = TO_STRING(BT_DEV_NAME) "\0";
-const char *BT_LOCAL_NAME = "PineBuds Pro";
-const char *BLE_DEFAULT_NAME = "PineBuds Pro";  // Unified with Classic name
+const char *BT_LOCAL_NAME = "thothBuds";
+const char *BLE_DEFAULT_NAME = "thothBuds";  // Unified with Classic name
 uint8_t ble_addr[6] = {
 #ifdef BLE_DEV_ADDR
     BLE_DEV_ADDR

@@ -28,6 +28,10 @@
 #include "app_anc.h"
 #endif
 
+#if (BLE_APP_THOTH_WEAR)
+#include "app_thoth_wear_server.h"
+#endif
+
 #ifdef __THIRDPARTY
 #include "app_thirdparty.h"
 #endif
@@ -1532,6 +1536,12 @@ static void Auto_Shutdowm_Timerfun(const void *) {
 
 #if (QXW_TOUCH_INEAR_DET)
   last_tws_con_status = app_tws_ibrt_tws_link_connected();
+#endif
+
+#if (BLE_APP_THOTH_WEAR)
+  // thoth.wear STATUS — 5 s cadence, pushes a notification only when the
+  // snapshot changed (session/ANC changes push promptly from their hooks).
+  app_thoth_wear_status_poll();
 #endif
 }
 
