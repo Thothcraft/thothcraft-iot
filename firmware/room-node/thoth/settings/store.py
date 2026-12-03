@@ -17,6 +17,13 @@ def config_dir() -> Path:
     return path
 
 
+def _login_user() -> str:
+    try:
+        return os.getlogin()
+    except Exception:
+        return os.getenv("USER") or os.getenv("LOGNAME") or "user"
+
+
 class ConfigStore:
     """JSON-backed node config: identity, pairing, local token, runtime."""
 
@@ -71,7 +78,7 @@ class ConfigStore:
                 did = str(uuid.uuid5(
                     uuid.NAMESPACE_DNS,
                     f"thoth-{os.uname().nodename if hasattr(os,'uname') else 'node'}"
-                    f"-{os.getlogin() if hasattr(os,'getlogin') else 'user'}"))
+                    f"-{_login_user()}"))
                 self._data["device_id"] = did
                 self.save()
             return did
