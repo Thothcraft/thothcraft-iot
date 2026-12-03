@@ -78,6 +78,7 @@ class ThothChar(ServiceInterface):
         self.read_fn = read_fn
         self.write_fn = write_fn
         self.notifying = False
+        self._last_value = None
 
     @dbus_property(access=PropertyAccess.READ)
     def UUID(self) -> "s":
@@ -96,14 +97,18 @@ class ThothChar(ServiceInterface):
         print(f"ReadValue {self.uuid}", flush=True)
         if not self.read_fn:
             return b""
-        data = bytes(self.read_fn())
         # Long values are fetched with Read Blob requests carrying an
-        # 'offset' option — resend only the tail or the client sees the
-        # prefix duplicated mid-payload (FormatException on the phone).
+        # 'offset' option. Continuations must come from the SAME snapshot
+        # — re-running read_fn (e.g. a fresh nmcli scan) would splice a
+        # different payload in mid-stream and corrupt the client's JSON.
         try:
             off = int(options.get("offset", 0).value)
         except (AttributeError, TypeError, ValueError):
             off = 0
+        if off > 0 and self._last_value is not None:
+            return self._last_value[off:]
+        data = bytes(self.read_fn())
+        self._last_value = data
         return data[off:]
 
     @method()
