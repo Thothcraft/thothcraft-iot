@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, "/opt/thoth-prov")
 from dbus_next.aio import MessageBus
 from dbus_next import BusType, Variant
-from dbus_next.service import ServiceInterface, dbus_property, method, signal
+from dbus_next.service import ServiceInterface, PropertyAccess, dbus_property, method, signal
 
 BLUEZ = "org.bluez"
 ADAPTER = "/org/bluez/hci0"
@@ -182,23 +182,23 @@ class Advertisement(ServiceInterface):
         super().__init__("org.bluez.LEAdvertisement1")
         self.name = name
 
-    @dbus_property()
+    @dbus_property(access=PropertyAccess.READ)
     def Type(self) -> "s":
         return "peripheral"
 
-    @dbus_property()
+    @dbus_property(access=PropertyAccess.READ)
     def LocalName(self) -> "s":
         return self.name
 
-    @dbus_property()
+    @dbus_property(access=PropertyAccess.READ)
     def ServiceUUIDs(self) -> "as":
         return [SVC_UUID]
 
-    @dbus_property()
+    @dbus_property(access=PropertyAccess.READ)
     def Includes(self) -> "as":
         return ["tx-power"]
 
-    @dbus_property()
+    @dbus_property(access=PropertyAccess.READ)
     def ManufacturerData(self) -> "a{qv}":
         return {}
 
