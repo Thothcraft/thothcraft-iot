@@ -17,10 +17,14 @@ inference run on the edge brain (`thothcraft-brain`, `BRAIN_PROFILE=edge`).
 ### firmware/room-node (`thoth` Python package)
 - **Plugin host**: loads whispy sensor/actuator plugins (dreamhat radar, csi,
   sensehat, mic, camera, face, occupancy features).
-- **Edge bus** (`thoth/edge_bus.py`, planned): MQTT publisher, topic
-  `thoth/<node_id>/<subject>`, retained LWT `thoth/<node_id>/state`.
-- **Edge client** (`thoth/edge_client.py`, planned): HTTP RPC to the edge;
-  returns `None` when unreachable so callers fall back to local logic.
+- **Edge bus** (`thoth/edge_bus.py`): MQTT publisher, topic
+  `thoth/<node_id>/<subject>`, retained LWT `thoth/<node_id>/state`,
+  bounded 10k queue, per-subject rate limits (CSI/radar/BLE/audio/IMU
+  ≤ 10 Hz), `thoth/<node_id>/cmd/<action>` handled by
+  `thoth/edge_cmd.py` → whispy actuators → `.../ack`.
+- **Edge client** (`thoth/edge_client.py`): HTTP RPC to the edge;
+  returns `None` when unreachable so callers fall back to local logic
+  (rule-based presence-snr@1 keeps running).
 - **Commissioning GATT**: `a0630100` service over BlueZ/`dbus_next`.
 - **Dashboard / local API**: FastAPI on the node (`/api/v1/*`), files staging,
   1 Hz sensing history.

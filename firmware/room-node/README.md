@@ -25,6 +25,23 @@ Avahi/SSH, and configures `http://thoth.local:5000`.
 If SPI was not previously enabled, reboot once after installation. Both Thoth
 services are already enabled and will start automatically.
 
+## Sense node profile + edge pairing
+
+`first-boot.sh` installs the **sense** profile by default
+(`THOTH_PROFILE=sense`): drivers + actuators + the MQTT edge uplink only —
+torch, whisper-stt and the occupancy model packages are skipped since
+inference runs on the edge brain (`thothcraft-brain`,
+`BRAIN_PROFILE=edge`). `THOTH_PROFILE=full` restores the previous
+all-on-node install; `lite` is accepted as a sense alias.
+
+`thoth pair` registers the node with the cloud brain
+(`POST /v1/edge/register`, kind `node`) and writes
+`/etc/thoth/edge.json` (0600) with the MQTT credentials. The daemon then
+publishes `thoth/<node_id>/<subject>` envelopes to the edge broker and
+answers `thoth/<node_id>/cmd/<action>` — see `docs/mqtt-topics.md`.
+Without `edge.json` the node runs fully local; rule-based occupancy
+(`presence-snr@1`) keeps working when the edge is unreachable.
+
 ## Repository layout
 
 ```text

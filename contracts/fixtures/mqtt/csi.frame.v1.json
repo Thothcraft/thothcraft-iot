@@ -1,0 +1,2 @@
+{"v": 1, "ts": 1780272001.5, "node_id": "thoth-esp32-a", "subject": "csi.frame.v1",
+ "data": {"rssi": -58, "amp": [21.3, 19.8, 22.0], "mac": "aa:bb:cc:dd:ee:ff"}}

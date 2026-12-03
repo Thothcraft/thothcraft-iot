@@ -25,7 +25,9 @@ sed -i \
     /home/gad/thoth/setup/first-boot.sh
 
 cd /home/gad/thoth
-SUDO_USER=gad bash setup/first-boot.sh
+# Golden image ships the sense profile — inference lives on the edge
+# brain; sense skips torch/whisper-stt/occupancy model seeding.
+SUDO_USER=gad THOTH_PROFILE=sense bash setup/first-boot.sh
 
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache /home/gad/.cache/pip || true

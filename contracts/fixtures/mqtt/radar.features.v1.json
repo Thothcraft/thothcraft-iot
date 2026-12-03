@@ -1,0 +1,2 @@
+{"v": 1, "ts": 1780272001.012, "node_id": "thoth-room1", "subject": "radar.features.v1",
+ "data": {"snr": [12.4, 9.8, 15.1], "range_bins": [0.5, 1.2, 2.4]}}

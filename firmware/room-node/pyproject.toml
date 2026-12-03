@@ -14,6 +14,7 @@ dependencies = [
     "click>=8.1",
     "websockets>=12.0",   # outbound Brain WS channel (CONTRACT §2)
     "zeroconf>=0.131",    # mDNS: advertise <name>.local on LAN binds
+    "paho-mqtt>=2.0",     # edge bus: thoth/<node>/<subject> uplink (§3)
 ]
 
 [project.scripts]

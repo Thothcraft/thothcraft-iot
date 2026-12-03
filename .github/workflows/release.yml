@@ -1,20 +1,21 @@
 name: release
 
 # One release feed for the whole platform (website /download reads
-# api.github.com/repos/Thothcraft/thothNode/releases/latest). Tag `v*` to ship:
-#   Thoth-Setup-<v>.exe        Windows web-installer (runs install.ps1)
-#   Thoth-<v>.pkg              macOS package (runs install.sh for console user)
+# api.github.com/repos/Thothcraft/thothcraft-iot/releases/latest). Tag `v*`:
+#   Thoth-RPi-<v>.img.xz       golden RPi image (sense profile, arm64 build)
 #   thoth_<v>_amd64/arm64.deb  Debian/Ubuntu + Raspberry Pi OS packages
-#   thoth-<v>.apk              Android release build (thoth-app @ main)
-#   thoth-<v>.ipa              iOS unsigned package (sideload/TestFlight path)
-#   thoth_csi-<v>.bin          merged ESP32-C6 flash image (thothESP prebuilt)
-#   thothiot-<v>.zip           PineTime DFU package (thothWatch docker build)
+#   Thoth-<v>.pkg              macOS package
+#   Thoth-Setup-<v>.exe        Windows web-installer
+#   thoth_csi-<v>.bin          merged ESP32-C6 flash image (prebuilt parts)
+#   thothiot-<v>.zip           PineTime DFU package (firmware/watch docker)
 #   thoth_node-*.{whl,tar.gz}  Python dist of thoth-node
 #   SHA256SUMS                 checksums over every asset
 #
-# thothESP/thothWatch are PRIVATE — cross-repo checkouts need a PAT with repo
-# scope stored as secret `RELEASE_PAT` on this repo (falls back to the job
-# token, which only works once those repos are public).
+# Asset names match the website regexes:
+#   Thoth-?RPi.*\.img\.(gz|xz)  thoth_.*_(amd64|arm64)\.deb
+#   thoth_csi.*\.bin  thothiot.*\.zip  Thoth.*\.pkg  SHA256SUMS
+# All firmware builds are in-tree — no cross-repo checkouts, no retired
+# repos (thothNode/thothApp/thothESP/thothWatch no longer exist).
 
 on:
   push:
@@ -27,12 +28,6 @@ on:
 
 permissions:
   contents: write
-
-env:
-  APP_REPO: Thothcraft/thothApp
-  ESP_REPO: Thothcraft/thothESP
-  WATCH_REPO: Thothcraft/thothWatch
-  BRAIN_URL: https://api.thothcraft.com
 
 jobs:
   version:
@@ -54,15 +49,18 @@ jobs:
   python-dist:
     needs: version
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware/room-node
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: dashboard/package-lock.json
+          cache-dependency-path: firmware/room-node/dashboard/package-lock.json
       - name: Build node dashboard
-        working-directory: dashboard
+        working-directory: firmware/room-node/dashboard
         run: |
           npm ci
           npm run build
@@ -76,7 +74,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: python-dist
-          path: dist/*
+          path: firmware/room-node/dist/*
+
+  image:
+    needs: version
+    runs-on: ubuntu-24.04-arm
+    continue-on-error: true          # privileged loop/chroot build; never gates the tag
+    env:
+      V: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pristine raspios-lite
+        run: |
+          sudo mkdir -p /work && sudo chmod 777 /work
+          curl -fsSL https://downloads.raspberrypi.com/raspios_lite_arm64_latest \
+            -o /work/raspios-lite.img.xz
+          xz -dc /work/raspios-lite.img.xz > /work/raspios-lite.img
+          cp images/room-node/chroot-setup.sh /work/chroot-setup.sh
+      - name: Build golden image (sense profile pre-installed)
+        run: |
+          sudo modprobe loop || true
+          sudo bash images/room-node/build-img.sh
+      - name: Compress as Thoth-RPi-<v>.img.xz
+        run: |
+          xz -1 -T0 /work/raspios-lite.img
+          mv /work/raspios-lite.img.xz "Thoth-RPi-$V.img.xz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: Thoth-RPi-*.img.xz
 
   deb:
     needs: version
@@ -86,6 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Bundle installer + build .deb (amd64, arm64)
+        working-directory: firmware/room-node
         run: |
           curl -fsSL https://thothcraft.com/install.sh -o install.sh
           for ARCH in amd64 arm64; do
@@ -104,7 +131,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: debs
-          path: thoth_*.deb
+          path: firmware/room-node/thoth_*.deb
 
   pkg:
     needs: version
@@ -114,6 +141,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Thoth-<v>.pkg
+        working-directory: firmware/room-node
         run: |
           curl -fsSL https://thothcraft.com/install.sh -o install.sh
           mkdir -p payload/opt/thoth scripts
@@ -127,7 +155,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pkg
-          path: Thoth-*.pkg
+          path: firmware/room-node/Thoth-*.pkg
 
   exe:
     needs: version
@@ -141,79 +169,20 @@ jobs:
       - name: Build Thoth-Setup-<v>.exe
         run: |
           $env:Path += ";C:\Program Files (x86)\NSIS;C:\ProgramData\chocolatey\bin"
-          makensis /V4 /DVERSION=$env:V packaging\windows\thoth.nsi
-          Move-Item packaging\windows\Thoth-Setup-*.exe .
+          makensis /V4 /DVERSION=$env:V firmware\room-node\packaging\windows\thoth.nsi
+          Move-Item firmware\room-node\packaging\windows\Thoth-Setup-*.exe .
       - uses: actions/upload-artifact@v4
         with:
           name: exe
           path: Thoth-Setup-*.exe
 
-  android:
-    needs: version
-    runs-on: ubuntu-latest
-    env:
-      V: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.APP_REPO }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - name: Build release APK
-        run: flutter build apk --release --dart-define=BRAIN_URL=$BRAIN_URL
-      - run: cp build/app/outputs/flutter-apk/app-release.apk "thoth-$V.apk"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apk
-          path: thoth-*.apk
-
-  ios:
-    needs: version
-    runs-on: macos-latest
-    continue-on-error: true
-    env:
-      V: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.APP_REPO }}
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-          architecture: ARM64
-      - run: flutter pub get
-      - name: Build unsigned iOS app
-        run: flutter build ios --release --no-codesign --dart-define=BRAIN_URL=$BRAIN_URL
-      - name: Package IPA
-        run: |
-          mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -qry "thoth-$V.ipa" Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ipa
-          path: thoth-*.ipa
-
   esp32:
     needs: version
     runs-on: ubuntu-latest
-    continue-on-error: true
     env:
       V: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.ESP_REPO }}
-          token: ${{ secrets.RELEASE_PAT || github.token }}
-          path: esp
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -222,9 +191,9 @@ jobs:
           pip install esptool
           esptool.py --chip esp32c6 merge_bin -o "thoth_csi-$V.bin" \
             --flash_mode dio --flash_freq 80m --flash_size 2MB \
-            0x0     esp/prebuilt/thoth_csi/bootloader.bin \
-            0xa000  esp/prebuilt/thoth_csi/partition-table.bin \
-            0x20000 esp/prebuilt/thoth_csi/thoth_csi.bin
+            0x0     firmware/esp32/prebuilt/thoth_csi/bootloader.bin \
+            0xa000  firmware/esp32/prebuilt/thoth_csi/partition-table.bin \
+            0x20000 firmware/esp32/prebuilt/thoth_csi/thoth_csi.bin
       - uses: actions/upload-artifact@v4
         with:
           name: esp32
@@ -233,18 +202,18 @@ jobs:
   watch:
     needs: version
     runs-on: ubuntu-latest
-    continue-on-error: true
+    continue-on-error: true          # long docker firmware build; never gates the tag
     env:
       V: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.WATCH_REPO }}
-          token: ${{ secrets.RELEASE_PAT || github.token }}
-          submodules: recursive
+      - name: Init watch third-party libs
+        run: git submodule update --init firmware/watch/src/libs/*
       - name: Build DFU package (infinitime-build container)
+        working-directory: firmware/watch
         run: docker run --rm -v "$PWD:/sources" infinitime/infinitime-build
       - name: Collect DFU zip + firmware manifest
+        working-directory: firmware/watch
         run: |
           Z=$(ls build/output/pinetime-mcuboot-app-dfu-*.zip | head -1)
           FW=$(basename "$Z" | sed -E 's/pinetime-mcuboot-app-dfu-(.*)\.zip/\1/')
@@ -257,11 +226,11 @@ jobs:
         with:
           name: watch
           path: |
-            thothiot-*.zip
-            thothiot-latest.json
+            firmware/watch/thothiot-*.zip
+            firmware/watch/thothiot-latest.json
 
   release:
-    needs: [version, python-dist, deb, pkg, exe, android, ios, esp32, watch]
+    needs: [version, python-dist, image, deb, pkg, exe, esp32, watch]
     if: always()
     runs-on: ubuntu-latest
     env:

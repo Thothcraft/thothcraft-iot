@@ -1,0 +1,2 @@
+{"v": 1, "ts": 1780272004.0, "node_id": "thoth-room1", "subject": "actuator.status.v1",
+ "data": {"id": "lamp-desk", "state": {"on": true, "brightness": 0.6}}}

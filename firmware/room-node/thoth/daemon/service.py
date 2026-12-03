@@ -180,6 +180,8 @@ class ThothDaemon:
         self._last_metadata = 0.0
         self._dash = None            # dashboard server on :80 (may be None)
         self._brain_ws = None        # outbound Brain WS client
+        self._edge_bus = None        # MQTT uplink to the edge brain (config-gated)
+        self._edge_cmd = None        # thoth/<node>/cmd/# handler
         self._ws_lock = threading.Lock()  # serializes _start_brain_ws races
         self._ble = None             # BlueZ subsystem (observer/central/peripheral)
         self._prov = None            # provisioning state machine
@@ -221,6 +223,10 @@ class ThothDaemon:
             self._streams, expected=list(self._streams), stale_after_s=5.0)
         self._started_at = time.time()
         self._stop.clear()
+        # Edge bus BEFORE the SMA thread — emits are edge-triggered, so an
+        # occupancy/radio publish lost while the bus is unstarted is not
+        # retried until the next label transition.
+        self._start_edge_bus()
         self._thread = threading.Thread(target=self._loop, name="thoth-sma",
                                         daemon=True)
         self._thread.start()
@@ -926,7 +932,109 @@ class ThothDaemon:
             self._emit_state(state)
         if item.get("schema") == "imu.window.v1":
             self._task_model_observation(item)
+        self._edge_publish_observation(item)
         return obs_id
+
+    # -- edge bus (MQTT → edge brain) ----------------------------------------
+    _EDGE_OBS_SCHEMAS = {"radio.ble.v1", "radio.csi.v1", "imu.window.v1",
+                       "zone.presence.v1"}
+
+    def _start_edge_bus(self) -> None:
+        """Start the MQTT uplink when /etc/thoth/edge.json exists.
+
+        Pairing (``thoth pair``) writes the credentials file; absent or
+        incomplete config (or a missing paho-mqtt) leaves the node fully
+        local — sensing, dashboard and history are unaffected.
+        """
+        try:
+            from .. import edge_bus as _eb
+            if self._edge_bus is None:
+                self._edge_bus = _eb.from_config()
+            if self._edge_bus is None:
+                return
+            _eb.set_bus(self._edge_bus)
+            if self._edge_bus.start():
+                from ..edge_cmd import CommandHandler
+                self._edge_cmd = CommandHandler(
+                    self._edge_bus, execute=self.execute_actuator)
+        except Exception as exc:
+            logger.warning("edge bus start failed: %s", exc)
+
+    def _edge_publish_observation(self, item: Dict[str, Any]) -> None:
+        """Mirror observation-schema emitters onto MQTT subjects
+        (docs/mqtt-topics.md); the bus rate-limits per subject."""
+        bus = self._edge_bus
+        if bus is None or item.get("schema") not in self._EDGE_OBS_SCHEMAS:
+            return
+        value = item.get("value") or {}
+        try:
+            schema = item["schema"]
+            if schema == "radio.ble.v1":
+                bus.publish("radio.ble.v1", {
+                    "mac": value.get("mac"), "rssi": value.get("rssi_dbm"),
+                    "name": value.get("name")})
+            elif schema == "radio.csi.v1":
+                bus.publish("csi.frame.v1", {
+                    "rssi": value.get("rssi_dbm"),
+                    "amp": value.get("amp") or [],
+                    "mac": value.get("mac")})
+            elif schema == "imu.window.v1":
+                axes = value.get("axes") or {}
+                bus.publish("imu.window.v1", {
+                    "source": value.get("source") or "watch",
+                    "hz": value.get("rate_hz"),
+                    "ax": axes.get("x") or [], "ay": axes.get("y") or [],
+                    "az": axes.get("z") or []})
+            elif schema == "zone.presence.v1":
+                present = value.get("label") in ("occupied", "present")
+                count = value.get("people_count")
+                # sources = evidence kinds (occupancy-event schema), not
+                # model identities: snr/rf radar models → radar; the
+                # heavy late-fusion model also consumes csi.
+                meta = value.get("meta") or {}
+                sources = meta.get("sources")
+                if not sources:
+                    model = str(value.get("model") or "")
+                    if "hier" in model:
+                        sources = ["radar", "csi"]
+                    elif "snr" in model or "radar" in model:
+                        sources = ["radar"]
+                    elif model:
+                        sources = [model]
+                    else:
+                        sources = []
+                bus.publish("occupancy.v1", {
+                    "present": present,
+                    "count": int(count) if count is not None else int(present),
+                    "confidence": value.get("confidence"),
+                    "sources": sources})
+        except Exception as exc:
+            logger.debug("edge obs publish failed: %s", exc)
+
+    def _edge_publish_window(self, window: Any) -> None:
+        """Window-only subjects with no observation path: radar features
+        and audio level, downsampled by the bus to ≤ 10 Hz."""
+        bus = self._edge_bus
+        if bus is None or window is None:
+            return
+        try:
+            for _sid, samples in (window.samples or {}).items():
+                for sample in samples:
+                    kind = getattr(sample, "payload_type", None)
+                    p = getattr(sample, "payload", None)
+                    if not isinstance(p, dict):
+                        continue
+                    if kind == "radar_frame":
+                        bus.publish("radar.features.v1", {
+                            "snr": p.get("snr") or [],
+                            "range_bins": p.get("range_bins") or []})
+                    else:
+                        dbfs = p.get("level_dbfs", p.get("dbfs"))
+                        if isinstance(dbfs, (int, float)):
+                            bus.publish("audio.level.v1",
+                                        {"dbfs": float(dbfs)})
+        except Exception as exc:
+            logger.debug("edge window publish failed: %s", exc)
 
     def _emit_state(self, state: Dict[str, Any]) -> None:
         """One estimator state transition → context.state.v1 on the
@@ -1096,6 +1204,13 @@ class ThothDaemon:
             except Exception:
                 pass
             self._brain_ws = None
+        if self._edge_bus is not None:
+            try:
+                self._edge_bus.stop()
+            except Exception:
+                pass
+            self._edge_bus = None
+            self._edge_cmd = None
         if self._ble is not None:
             try:
                 self._ble.stop()
@@ -1177,6 +1292,7 @@ class ThothDaemon:
         self._record_captures()
         for observation in self._radio_evidence.consume(window):
             self.emit_observation(observation)
+        self._edge_publish_window(window)
         from whispy.windows import WindowFeatures
         feats = WindowFeatures(window)
         last_pred: Optional[Any] = None
@@ -1330,6 +1446,18 @@ class ThothDaemon:
             result = ActionResult(status=ActionStatus.FAILED,
                                   action_type=action.type, detail=str(exc))
         self.dispatcher._record(key, action, pred, result=result)
+        if self._edge_bus is not None:
+            try:
+                self._edge_bus.publish("actuator.status.v1", {
+                    "id": str(action.config.get("id")
+                              or action.config.get("entity_id")
+                              or action.type),
+                    "state": {"status": result.status.value,
+                              "detail": result.detail,
+                              "response": result.response}},
+                    qos=1, retain=True)
+            except Exception:
+                pass
         if action.type == "notification":
             note = ((result.response or {}).get("notification")
                     if result.response else None)

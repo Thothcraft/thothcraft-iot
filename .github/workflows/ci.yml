@@ -18,3 +18,12 @@ jobs:
         with: { python-version: '3.11' }
       - run: pip install -e . pytest
       - run: pytest -q tests || [ $? -eq 5 ]
+  image-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n on image + setup scripts
+        run: |
+          for f in images/room-node/*.sh firmware/room-node/setup/*.sh; do
+            bash -n "$f"
+          done

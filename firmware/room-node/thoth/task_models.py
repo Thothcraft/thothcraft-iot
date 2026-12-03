@@ -30,6 +30,7 @@ import base64
 import json
 import logging
 import math
+import os
 import threading
 import time
 from collections import defaultdict, deque
@@ -259,8 +260,11 @@ class TaskModelHub:
         self._har_gbm = self._load_model("har_gbm")
         # Frozen radar-repo RF (E2 frozen selection, radar view): bundle
         # {model, scaler, fill, columns, threshold}. Seeded from
-        # models/radar/presence_rf_radar.joblib on first start.
-        self._rf_radar = self._load_model("presence_rf_radar") or self._seed_rf_radar()
+        # models/radar/presence_rf_radar.joblib on first start — full
+        # profile only; under THOTH_PROFILE=sense the edge brain owns
+        # inference and presence-snr@1 stays the local fallback.
+        self._rf_radar = None if os.environ.get("THOTH_PROFILE") == "sense" \
+            else (self._load_model("presence_rf_radar") or self._seed_rf_radar())
         self._rf_frames: Deque[Tuple[float, np.ndarray, float]] = deque(maxlen=400)
         self._occ = None
         self._session: Optional[Dict[str, Any]] = None

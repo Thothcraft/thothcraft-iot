@@ -1,0 +1,2 @@
+{"v": 1, "ts": 1780272003.4, "node_id": "thoth-watch-a1b2", "subject": "imu.window.v1",
+ "data": {"source": "watch", "hz": 50, "ax": [0.01, -0.02], "ay": [0.98, 0.97], "az": [-0.11, -0.09]}}

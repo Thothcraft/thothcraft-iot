@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "thothcraft/contracts/mqtt-envelope/v1",
+  "title": "MQTT envelope — thoth/<node_id>/<subject> (iot docs/mqtt-topics.md)",
+  "type": "object",
+  "required": ["v", "ts", "node_id", "subject", "data"],
+  "properties": {
+    "v": {"type": "integer", "const": 1},
+    "ts": {"type": "number", "description": "unix seconds, float ok"},
+    "node_id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
+    "subject": {"type": "string", "pattern": "^[a-z0-9_.]+\\.v[0-9]+$"},
+    "data": {"type": "object"}
+  },
+  "additionalProperties": false,
+  "note": "state LWT payload is the plain string 'online'|'offline', NOT this envelope"
+}

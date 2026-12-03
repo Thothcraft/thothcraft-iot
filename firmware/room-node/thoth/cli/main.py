@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import click
 
@@ -398,8 +399,62 @@ def pair(ctx, user, password, brain):
     cfg.set("brain_url", brain)
     cfg.set("paired_user", (body.get("user") or {}).get("username"))
     click.echo(f"paired — {cfg.device_name} ({cfg.device_id}) → {brain}")
+
+    # 5. edge registration — the node token the edge broker + HTTP API
+    # trust (docs/mqtt-topics.md). Best-effort: pairing itself already
+    # succeeded, so a missing/old brain only skips the edge write.
+    st, body = _brain_req("POST", f"{brain}/v1/edge/register", {
+        "kind": "node", "name": cfg.device_name,
+        "hostname": socket.gethostname()},
+        token=user_token)
+    if st == 200 and body.get("node_id") and body.get("token"):
+        _write_edge_json(body)
+        click.echo(f"edge node registered — {body['node_id']} "
+                   "(MQTT creds in /etc/thoth/edge.json)")
+    else:
+        click.echo(f"edge/register skipped: {st} "
+                   f"{body.get('detail') or body} — rerun `thoth pair` "
+                   "once the brain serves /v1/edge/register")
+
     click.echo("The daemon picks up the token on its next heartbeat; "
                "restart it to connect immediately.")
+
+
+def _write_edge_json(registered: dict) -> Path:
+    """Persist /v1/edge/register output as 0600 edge.json.
+
+    Contract path is /etc/thoth/edge.json; non-root installs (dev,
+    tests) fall back to ~/.thoth/edge.json — edge_bus resolves both.
+    """
+    import os
+    import stat
+    cfg_path = Path(os.environ.get("THOTH_EDGE_CONFIG")
+                    or "/etc/thoth/edge.json")
+    try:
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError:
+        from ..settings import config_dir
+        cfg_path = config_dir() / "edge.json"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    node_id = str(registered["node_id"])
+    doc = {
+        "node_id": node_id,
+        "token": str(registered["token"]),
+        "mqtt": dict(registered.get("mqtt") or {
+            "username": node_id, "password": registered["token"]}),
+        "http": dict(registered.get("http") or {}),
+    }
+    doc["mqtt"].setdefault("username", node_id)
+    doc["mqtt"].setdefault("password", doc["token"])
+    doc["mqtt"].setdefault("host",
+        os.environ.get("EDGE_MQTT_HOST") or "thoth-edge.local")
+    doc["mqtt"].setdefault("port", 1883)
+    doc["http"].setdefault("url",
+        os.environ.get("EDGE_HTTP_URL")
+        or f"http://{doc['mqtt']['host']}:8080")
+    cfg_path.write_text(json.dumps(doc, indent=2) + "\n")
+    cfg_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    return cfg_path
 
 
 @main.command()

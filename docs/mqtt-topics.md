@@ -21,5 +21,12 @@ Topic: `thoth/<node_id>/<subject>` — envelope (JSON):
 | `imu.window.v1` | 0 | no | `{"source": "watch", "hz": int, "ax": [], "ay": [], "az": []}` |
 | `actuator.status.v1` | 1 | yes | `{"id": str, "state": object}` |
 
-Commands (edge → node): `thoth/<node_id>/cmd/<action>` with the same envelope;
-node replies on `thoth/<node_id>/cmd/<action>/ack`.
+Commands (edge → node): `thoth/<node_id>/cmd/<action>` with the same envelope
+(subject `cmd/<action>`); node replies on
+`thoth/<node_id>/cmd/<action>/ack` — an envelope with subject `cmd.ack.v1`
+and data `{"action": str, "ok": bool, "status": "success"|"failure"|"error",
+"detail": str?, "response": object?, "request_id": str?}`. Defined actions:
+`actuate` — data `{"id": actuator_id, "op": operation, "params": object?,
+"request_id": str?}` runs through the daemon actuator layer; `op: "noop"`
+is the liveness probe (always success); unknown actions still get an
+explicit `ok: false` ack.

@@ -30,21 +30,22 @@ SERVICE_GROUP="$(id -gn "$SERVICE_USER")"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
 # ---------------------------------------------------------------------------
-# Install profile: "full" (Pi 4/5) or "lite" (Pi 3 and other 1 GB boards).
-# Auto-detect a Pi 3 from the device-tree model unless THOTH_PROFILE is set.
-# The lite profile skips the heavy/optional Python packages (torch, numba,
-# scipy, pyfftw, matplotlib, eventlet) — all are lazily imported or unused, so
-# the app runs fine without them; TorchScript models simply report "PyTorch
-# required" instead of running.
+# Install profiles:
+#   sense — DEFAULT. The node is a sense node: sensors + actuators + edge
+#           MQTT uplink only. Skips torch, whisper-stt, the occupancy model
+#           packages and seeding; inference runs on the edge brain and the
+#           node falls back to rule-based occupancy (presence-snr@1) when
+#           the edge is unreachable.
+#   full  — previous behaviour: on-node inference (torch, whisper-stt,
+#           occupancy models + seeding).
+#   lite  — accepted alias for sense on 1 GB boards (kept for older docs).
 # ---------------------------------------------------------------------------
-THOTH_PROFILE="${THOTH_PROFILE:-}"
-if [ -z "$THOTH_PROFILE" ]; then
-    MODEL="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)"
-    case "$MODEL" in
-        *"Raspberry Pi 3"*|*"Raspberry Pi Zero"*|*"Raspberry Pi 2"*) THOTH_PROFILE="lite" ;;
-        *) THOTH_PROFILE="full" ;;
-    esac
-fi
+THOTH_PROFILE="${THOTH_PROFILE:-sense}"
+case "$THOTH_PROFILE" in
+    lite) THOTH_PROFILE="sense" ;;
+    sense|full) ;;
+    *) echo "Unknown THOTH_PROFILE=$THOTH_PROFILE (sense|full|lite)" >&2; exit 1 ;;
+esac
 log "Install profile: $THOTH_PROFILE"
 
 log "Installing Raspberry Pi system dependencies"
@@ -119,18 +120,27 @@ if [ -d "$WHISPY_LOCAL/whispy" ]; then
     "$VENV_DIR/bin/python" -m pip install -q "$WHISPY_LOCAL/whispy"
     for pkg in "$WHISPY_LOCAL"/whispy-*; do
         [ -d "$pkg" ] || continue
+        # sense profile: inference is on the edge — skip model packages
+        case "$(basename "$pkg")" in
+            whispy-model-*) [ "$THOTH_PROFILE" = "full" ] || continue ;;
+        esac
         "$VENV_DIR/bin/python" -m pip install -q "$pkg" || true
     done
 else
     "$VENV_DIR/bin/python" -m pip install -q \
         "whispy @ git+https://github.com/Thothcraft/whispy#subdirectory=packages/whispy" \
         || "$VENV_DIR/bin/python" -m pip install -q whispy
-    for pkg in whispy-sensor-dreamhat whispy-sensor-mmwhat whispy-sensor-csi \
-               whispy-sensor-opencv-camera whispy-sensor-microphone \
-               whispy-sensor-sensehat whispy-model-occ \
-               whispy-model-opencv-person whispy-actuator-homeassistant \
-               whispy-actuator-sensehat whispy-actuator-speaker \
-               whispy-model-whisper-stt whispy-model-face; do
+    WHISPY_PKGS="whispy-sensor-dreamhat whispy-sensor-mmwhat whispy-sensor-csi
+                 whispy-sensor-opencv-camera whispy-sensor-microphone
+                 whispy-sensor-sensehat whispy-actuator-homeassistant
+                 whispy-actuator-sensehat whispy-actuator-speaker"
+    # Inference lives on the edge brain under the sense profile — model
+    # packages (occ, opencv-person, whisper-stt, face) install only on full.
+    if [ "$THOTH_PROFILE" = "full" ]; then
+        WHISPY_PKGS="$WHISPY_PKGS whispy-model-occ whispy-model-opencv-person
+                     whispy-model-whisper-stt whispy-model-face"
+    fi
+    for pkg in $WHISPY_PKGS; do
         "$VENV_DIR/bin/python" -m pip install -q \
             "$pkg @ git+https://github.com/Thothcraft/whispy#subdirectory=packages/$pkg" \
             || true
@@ -144,12 +154,12 @@ fi
 # Hardware/runtime deps the daemon's optional drivers need at runtime.
 "$VENV_DIR/bin/python" -m pip install -q \
     requests 'PyJWT>=2.8.0' numpy spidev gpiozero pyserial pexpect \
-    bleak dbus-next joblib 'scikit-learn>=1.9.1'
+    bleak dbus-next joblib 'scikit-learn>=1.9.1' 'paho-mqtt>=2'
 
-if [ "$THOTH_PROFILE" = "lite" ]; then
-    # Lite (Pi 3 / 1 GB): skip the heavy scientific + inference wheels. They are
-    # all lazily imported or unused, so the app runs without them.
-    log "Lite profile: skipping torch, numba, scipy, pyfftw, matplotlib, eventlet"
+if [ "$THOTH_PROFILE" = "sense" ]; then
+    # Sense node: skip the heavy scientific + inference wheels. All are
+    # lazily imported or unused, so the app runs without them.
+    log "Sense profile: skipping torch, numba, scipy, pyfftw, matplotlib, eventlet"
 else
     "$VENV_DIR/bin/python" -m pip install -q \
         eventlet numba scipy pyfftw matplotlib
@@ -195,16 +205,21 @@ PYEOF
     log "Task root seeded to mounted drive: $TASKS_ROOT"
 fi
 
-# Prefer explicitly supplied models beside the checkout; otherwise use the
-# E2 occupancy examples shipped in this checkout. This keeps a clean node
-# install from starting without the bundled occupancy model.
-EXAMPLE_MODELS="$THOTH_ROOT/models/examples"
-WORKSPACE_MODELS="$(dirname "$THOTH_ROOT")/models"
-if [[ -f "$WORKSPACE_MODELS/radar_occupancy.pt" || -f "$WORKSPACE_MODELS/fusion_occupancy.pt" ]]; then
-  EXAMPLE_MODELS="$WORKSPACE_MODELS"
-fi
-if [[ -d "$EXAMPLE_MODELS" ]]; then
-  sudo -u "$SERVICE_USER" "$VENV_DIR/bin/python" "$THOTH_ROOT/setup/seed-models.py" "$EXAMPLE_MODELS" || echo "Example model import skipped; upload models from the dashboard." >&2
+# Occupancy model seeding is full-profile only — under sense the edge
+# brain owns inference and the node keeps the rule-based presence-snr@1
+# fallback (which needs no seeded bundle).
+if [ "$THOTH_PROFILE" = "full" ]; then
+  # Prefer explicitly supplied models beside the checkout; otherwise use the
+  # E2 occupancy examples shipped in this checkout. This keeps a clean node
+  # install from starting without the bundled occupancy model.
+  EXAMPLE_MODELS="$THOTH_ROOT/models/examples"
+  WORKSPACE_MODELS="$(dirname "$THOTH_ROOT")/models"
+  if [[ -f "$WORKSPACE_MODELS/radar_occupancy.pt" || -f "$WORKSPACE_MODELS/fusion_occupancy.pt" ]]; then
+    EXAMPLE_MODELS="$WORKSPACE_MODELS"
+  fi
+  if [[ -d "$EXAMPLE_MODELS" ]]; then
+    sudo -u "$SERVICE_USER" "$VENV_DIR/bin/python" "$THOTH_ROOT/setup/seed-models.py" "$EXAMPLE_MODELS" || echo "Example model import skipped; upload models from the dashboard." >&2
+  fi
 fi
 
 # Home Assistant is intentionally NOT installed here — it is heavy (a ~1 GB
