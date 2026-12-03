@@ -22,6 +22,16 @@ su - gad -c "(git clone --depth 1 --filter=blob:none --sparse https://github.com
 cd /home/gad/thoth && SUDO_USER=gad bash setup/first-boot.sh
 bash /home/gad/thoth/setup/device-hostname.sh || true
 
+# Room nodes must serve their API on the LAN (the app onboards over it) —
+# the daemon defaults to loopback, so opt in here.
+su - gad -c 'python3 - <<PYEOF
+import json, os
+p = os.path.expanduser("~/.thoth/config.json")
+d = json.load(open(p)) if os.path.exists(p) else {}
+d["local_host"] = "0.0.0.0"
+json.dump(d, open(p, "w"), indent=2)
+PYEOF' || true
+
 # Disable the shim + installer on future boots; stop the GATT app now so
 # the daemon can own BLE when it needs it.
 touch /etc/thoth-installed
