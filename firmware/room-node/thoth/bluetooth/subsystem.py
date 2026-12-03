@@ -423,7 +423,7 @@ class BluetoothSubsystem:
             from .gatt import GattApplication
             name = str(self._conf(
                 "ble.local_name",
-                self._conf("device_name", "room1")))
+                f"thothcraft-room1-{self._device_id[:6]}"))
             app = GattApplication(
                 name=name,
                 device_id=self._device_id,

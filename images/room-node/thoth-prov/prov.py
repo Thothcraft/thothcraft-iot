@@ -272,12 +272,12 @@ async def main():
     gatt_mgr = proxy.get_interface("org.bluez.GattManager1")
     adv_mgr = proxy.get_interface("org.bluez.LEAdvertisingManager1")
 
-    adv = Advertisement(f"thoth-setup-{device_id()}")
+    adv = Advertisement(f"thothcraft-room1-{device_id()}")
     bus.export("/org/bluez/thoth/advertisement0", adv)
 
     await gatt_mgr.call_register_application("/org/bluez/thoth", {})
     await adv_mgr.call_register_advertisement("/org/bluez/thoth/advertisement0", {})
-    print(f"advertising thoth-setup-{device_id()}", flush=True)
+    print(f"advertising thothcraft-room1-{device_id()}", flush=True)
 
     await asyncio.Future()
 
