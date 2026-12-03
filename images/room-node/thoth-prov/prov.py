@@ -88,8 +88,8 @@ class ThothChar(ServiceInterface):
     @method()
     def ReadValue(self, options: "a{sv}") -> "ay":
         if self.read_fn:
-            return self.read_fn()
-        return []
+            return bytes(self.read_fn())
+        return b""
 
     @method()
     def WriteValue(self, value: "ay", options: "a{sv}"):
@@ -157,7 +157,7 @@ def scan_networks():
 
 
 def read_json(obj):
-    return list(json.dumps(obj).encode())
+    return json.dumps(obj).encode()
 
 
 class GattService(ServiceInterface):
@@ -219,7 +219,7 @@ async def main():
         ThothChar("/org/bluez/thoth/service0/char2", CHAR_SCAN, ["read"],
                   read_fn=lambda: read_json(scan_networks())),
         ThothChar("/org/bluez/thoth/service0/char3", CHAR_DEVICE_ID, ["read"],
-                  read_fn=lambda: list(device_id().encode())),
+                  read_fn=lambda: device_id().encode()),
         ThothChar("/org/bluez/thoth/service0/char4", CHAR_NODE_INFO, ["read"],
                   read_fn=lambda: read_json({"device_id": device_id(), "ip": ip_addr(), "port": 5000})),
     ]
