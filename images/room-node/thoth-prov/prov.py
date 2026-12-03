@@ -13,6 +13,8 @@ import sys
 import threading
 import time
 
+SHIM_VERSION = "v7"
+
 sys.path.insert(0, "/opt/thoth-prov")
 from dbus_next.aio import MessageBus
 from dbus_next import BusType, Variant
@@ -295,7 +297,7 @@ async def main():
 
     await gatt_mgr.call_register_application("/org/bluez/thoth", {})
     await adv_mgr.call_register_advertisement("/org/bluez/thoth/advertisement0", {})
-    print(f"advertising thothcraft-room1-{device_id()}", flush=True)
+    print(f"shim {SHIM_VERSION} advertising thothcraft-room1-{device_id()}", flush=True)
 
     await asyncio.Future()
 
