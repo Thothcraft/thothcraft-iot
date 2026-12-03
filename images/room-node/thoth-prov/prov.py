@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-SHIM_VERSION = "v7"
+SHIM_VERSION = "v8"
 
 sys.path.insert(0, "/opt/thoth-prov")
 from dbus_next.aio import MessageBus
@@ -60,15 +60,26 @@ def ip_addr():
 def join_wifi(ssid, psk, hidden=False):
     nmcli("radio", "wifi", "on")
     nmcli("dev", "wifi", "rescan")
-    args = ["dev", "wifi", "connect", ssid]
-    if psk:
-        args += ["password", psk]
-    if hidden:
-        args += ["hidden", "yes"]
-    r = nmcli(*args)
-    ok = r.returncode == 0
-    print(f"join_wifi {ssid!r}: rc={r.returncode} {(r.stderr or r.stdout).strip()[:200]}", flush=True)
-    return ok, (r.stderr or r.stdout).strip()
+    nmcli("con", "delete", "thoth-wifi")
+    last_err = ""
+    # nmcli dev wifi connect can't set key-mgmt; build the profile
+    # explicitly. wpa-psk covers WPA2/mixed; sae covers WPA3-only.
+    for key_mgmt in (["wpa-psk", "sae"] if psk else [None]):
+        args = ["con", "add", "type", "wifi", "con-name", "thoth-wifi",
+                "ssid", ssid]
+        if hidden:
+            args += ["wifi.hidden", "yes"]
+        if psk:
+            args += ["wifi-sec.key-mgmt", key_mgmt, "wifi-sec.psk", psk]
+        nmcli(*args)
+        r = nmcli("con", "up", "thoth-wifi")
+        if r.returncode == 0:
+            print(f"join_wifi {ssid!r}: ok ({key_mgmt})", flush=True)
+            return True, ""
+        last_err = (r.stderr or r.stdout).strip()
+        print(f"join_wifi {ssid!r} {key_mgmt}: rc={r.returncode} {last_err[:200]}", flush=True)
+        nmcli("con", "delete", "thoth-wifi")
+    return False, last_err
 
 
 class ThothChar(ServiceInterface):
