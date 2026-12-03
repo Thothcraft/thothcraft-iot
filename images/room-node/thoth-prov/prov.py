@@ -10,6 +10,8 @@ import asyncio
 import json
 import subprocess
 import sys
+import threading
+import time
 
 sys.path.insert(0, "/opt/thoth-prov")
 from dbus_next.aio import MessageBus
@@ -25,7 +27,7 @@ CHAR_SCAN = "a0630103-01c4-4d1e-9b2f-0011778899aa"
 CHAR_DEVICE_ID = "a0630104-01c4-4d1e-9b2f-0011778899aa"
 CHAR_NODE_INFO = "a0630105-01c4-4d1e-9b2f-0011778899aa"
 
-state = {"state": "idle"}
+state = {"state": "idle", "wifi": {"connected": False}, "last_error": "", "error": ""}
 status_chars = []
 
 
@@ -54,6 +56,8 @@ def ip_addr():
 
 
 def join_wifi(ssid, psk, hidden=False):
+    nmcli("radio", "wifi", "on")
+    nmcli("dev", "wifi", "rescan")
     args = ["dev", "wifi", "connect", ssid]
     if psk:
         args += ["password", psk]
@@ -125,27 +129,38 @@ def push_state(new_state):
         c.notify_state()
 
 
+def _join_and_report(ssid, psk, hidden):
+    push_state("provisioning")
+    ok, err = join_wifi(ssid, psk, hidden)
+    if ok:
+        open("/etc/thoth-wifi-done", "w").write(ssid)
+        state["wifi"] = {"connected": True, "ssid": ssid, "ip": ip_addr()}
+        state["error"] = state["last_error"] = ""
+        push_state("online")
+    else:
+        state["wifi"] = {"connected": False}
+        state["error"] = state["last_error"] = (err or "join failed")[:200]
+        push_state("failed")
+
+
 def on_configure(data):
     try:
         cred = json.loads(data.decode(errors="replace"))
         ssid = cred.get("ssid", "")
         if not ssid:
             return
-        push_state("provisioning")
-        ok, err = join_wifi(ssid, cred.get("psk") or "", bool(cred.get("hidden")))
-        if ok:
-            open("/etc/thoth-wifi-done", "w").write(ssid)
-            push_state("online")
-        else:
-            push_state("failed")
-            state["error"] = err[:200]
+        threading.Thread(
+            target=_join_and_report,
+            args=(ssid, cred.get("psk") or "", bool(cred.get("hidden"))),
+            daemon=True,
+        ).start()
     except Exception as e:
+        state["wifi"] = {"connected": False}
+        state["error"] = state["last_error"] = str(e)[:200]
         push_state("failed")
-        state["error"] = str(e)[:200]
 
 
-def scan_networks():
-    nmcli("dev", "wifi", "rescan")
+def _wifi_list():
     r = nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list")
     nets = []
     for line in r.stdout.splitlines():
@@ -153,6 +168,17 @@ def scan_networks():
         if f and f[0]:
             nets.append({"ssid": f[0], "signal": int(f[1] or 0) if len(f) > 1 else 0,
                          "security": f[2] if len(f) > 2 else ""})
+    return nets
+
+
+def scan_networks():
+    nmcli("radio", "wifi", "on")
+    nmcli("dev", "wifi", "rescan")
+    nets = _wifi_list()
+    if not nets:
+        time.sleep(2)
+        nmcli("dev", "wifi", "rescan")
+        nets = _wifi_list()
     return nets[:24]
 
 
