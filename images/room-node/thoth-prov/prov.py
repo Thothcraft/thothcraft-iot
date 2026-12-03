@@ -113,9 +113,14 @@ class ThothChar(ServiceInterface):
 
     @method()
     def WriteValue(self, value: "ay", options: "a{sv}"):
-        print(f"WriteValue {self.uuid} {len(value)}B", flush=True)
-        if self.write_fn:
-            self.write_fn(bytes(value))
+        try:
+            print(f"WriteValue {self.uuid} {len(value)}B", flush=True)
+            if self.write_fn:
+                self.write_fn(bytes(value))
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            raise
 
     @method()
     def StartNotify(self):
