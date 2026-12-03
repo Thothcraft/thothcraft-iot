@@ -94,9 +94,17 @@ class ThothChar(ServiceInterface):
     @method()
     def ReadValue(self, options: "a{sv}") -> "ay":
         print(f"ReadValue {self.uuid}", flush=True)
-        if self.read_fn:
-            return bytes(self.read_fn())
-        return b""
+        if not self.read_fn:
+            return b""
+        data = bytes(self.read_fn())
+        # Long values are fetched with Read Blob requests carrying an
+        # 'offset' option — resend only the tail or the client sees the
+        # prefix duplicated mid-payload (FormatException on the phone).
+        try:
+            off = int(options.get("offset", 0).value)
+        except (AttributeError, TypeError, ValueError):
+            off = 0
+        return data[off:]
 
     @method()
     def WriteValue(self, value: "ay", options: "a{sv}"):
