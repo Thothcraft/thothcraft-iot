@@ -73,6 +73,18 @@ class ThothChar(ServiceInterface):
         self.write_fn = write_fn
         self.notifying = False
 
+    @dbus_property(access=PropertyAccess.READ)
+    def UUID(self) -> "s":
+        return self.uuid
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Service(self) -> "o":
+        return "/org/bluez/thoth/service0"
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Flags(self) -> "as":
+        return self.flags
+
     @method()
     def ReadValue(self, options: "a{sv}") -> "ay":
         if self.read_fn:
@@ -153,34 +165,23 @@ class GattService(ServiceInterface):
         super().__init__("org.bluez.GattService1")
         self.path = path
 
+    @dbus_property(access=PropertyAccess.READ)
+    def UUID(self) -> "s":
+        return SVC_UUID
 
-class ObjectManager(ServiceInterface):
-    def __init__(self, objects):
-        super().__init__("org.freedesktop.DBus.ObjectManager")
-        self.objects = objects
+    @dbus_property(access=PropertyAccess.READ)
+    def Primary(self) -> "b":
+        return True
 
-    @method()
-    def GetManagedObjects(self) -> "a{oa{sa{sv}}}":
-        out = {}
-        svc_props = {
-            "UUID": Variant("s", SVC_UUID),
-            "Primary": Variant("b", True),
-        }
-        out["/org/bluez/thoth/service0"] = {"org.bluez.GattService1": svc_props}
-        for i, c in enumerate(self.objects):
-            props = {
-                "UUID": Variant("s", c.uuid),
-                "Service": Variant("o", "/org/bluez/thoth/service0"),
-                "Flags": Variant("as", c.flags),
-            }
-            out[c.path] = {"org.bluez.GattCharacteristic1": props}
-        return out
+    @dbus_property(access=PropertyAccess.READ)
+    def Includes(self) -> "ao":
+        return []
 
 
 class Advertisement(ServiceInterface):
     def __init__(self, name):
         super().__init__("org.bluez.LEAdvertisement1")
-        self.name = name
+        self.local_name = name
 
     @dbus_property(access=PropertyAccess.READ)
     def Type(self) -> "s":
@@ -188,7 +189,7 @@ class Advertisement(ServiceInterface):
 
     @dbus_property(access=PropertyAccess.READ)
     def LocalName(self) -> "s":
-        return self.name
+        return self.local_name
 
     @dbus_property(access=PropertyAccess.READ)
     def ServiceUUIDs(self) -> "as":
@@ -222,9 +223,7 @@ async def main():
         ThothChar("/org/bluez/thoth/service0/char4", CHAR_NODE_INFO, ["read"],
                   read_fn=lambda: read_json({"device_id": device_id(), "ip": ip_addr(), "port": 5000})),
     ]
-    om = ObjectManager(chars)
     svc = GattService("/org/bluez/thoth/service0")
-    bus.export("/org/bluez/thoth", om)
     bus.export("/org/bluez/thoth/service0", svc)
     for c in chars:
         bus.export(c.path, c)
