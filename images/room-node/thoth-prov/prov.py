@@ -64,7 +64,9 @@ def join_wifi(ssid, psk, hidden=False):
     if hidden:
         args += ["hidden", "yes"]
     r = nmcli(*args)
-    return r.returncode == 0, (r.stderr or r.stdout).strip()
+    ok = r.returncode == 0
+    print(f"join_wifi {ssid!r}: rc={r.returncode} {(r.stderr or r.stdout).strip()[:200]}", flush=True)
+    return ok, (r.stderr or r.stdout).strip()
 
 
 class ThothChar(ServiceInterface):
@@ -147,6 +149,7 @@ def on_configure(data):
     try:
         cred = json.loads(data.decode(errors="replace"))
         ssid = cred.get("ssid", "")
+        print(f"on_configure: ssid={ssid!r} hidden={bool(cred.get('hidden'))}", flush=True)
         if not ssid:
             return
         threading.Thread(
