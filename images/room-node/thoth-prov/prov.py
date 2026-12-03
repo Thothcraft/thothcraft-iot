@@ -93,12 +93,14 @@ class ThothChar(ServiceInterface):
 
     @method()
     def ReadValue(self, options: "a{sv}") -> "ay":
+        print(f"ReadValue {self.uuid}", flush=True)
         if self.read_fn:
             return bytes(self.read_fn())
         return b""
 
     @method()
     def WriteValue(self, value: "ay", options: "a{sv}"):
+        print(f"WriteValue {self.uuid} {len(value)}B", flush=True)
         if self.write_fn:
             self.write_fn(bytes(value))
 
@@ -227,6 +229,14 @@ class Advertisement(ServiceInterface):
     @dbus_property(access=PropertyAccess.READ)
     def Includes(self) -> "as":
         return ["tx-power"]
+
+    @dbus_property(access=PropertyAccess.READWRITE)
+    def TxPower(self) -> "n":
+        return 0
+
+    @TxPower.setter
+    def TxPower(self, _value):
+        pass
 
     @dbus_property(access=PropertyAccess.READ)
     def ManufacturerData(self) -> "a{qv}":
