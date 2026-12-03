@@ -8,12 +8,13 @@ LE advertising as thoth-setup-<id6>. On a successful nmcli join it writes
 """
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
 
-SHIM_VERSION = "v8"
+SHIM_VERSION = "v9"
 
 sys.path.insert(0, "/opt/thoth-prov")
 from dbus_next.aio import MessageBus
@@ -58,6 +59,10 @@ def ip_addr():
 
 
 def join_wifi(ssid, psk, hidden=False):
+    if os.environ.get("PROV_DRYRUN"):
+        print(f"join_wifi {ssid!r}: DRY-RUN success", flush=True)
+        time.sleep(2)
+        return True, ""
     nmcli("radio", "wifi", "on")
     nmcli("dev", "wifi", "rescan")
     nmcli("con", "delete", "thoth-wifi")
@@ -168,10 +173,13 @@ def _join_and_report(ssid, psk, hidden):
     push_state("provisioning")
     ok, err = join_wifi(ssid, psk, hidden)
     if ok:
-        open("/etc/thoth-wifi-done", "w").write(ssid)
         state["wifi"] = {"connected": True, "ssid": ssid, "ip": ip_addr()}
         state["error"] = state["last_error"] = ""
         push_state("online")
+        try:
+            open("/etc/thoth-wifi-done", "w").write(ssid)
+        except OSError:
+            pass
     else:
         state["wifi"] = {"connected": False}
         state["error"] = state["last_error"] = (err or "join failed")[:200]
@@ -207,6 +215,9 @@ def _wifi_list():
     return nets
 
 
+_scan_cache = []
+
+
 def scan_networks():
     nmcli("radio", "wifi", "on")
     nmcli("dev", "wifi", "rescan")
@@ -216,6 +227,23 @@ def scan_networks():
         nmcli("dev", "wifi", "rescan")
         nets = _wifi_list()
     return nets[:24]
+
+
+async def _scan_refresher():
+    # nmcli calls are blocking subprocesses — during a join they can stall
+    # for tens of seconds and would freeze the whole asyncio loop (and thus
+    # every GATT read/notify). Run them off-loop and serve reads from cache.
+    global _scan_cache
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            _scan_cache = await loop.run_in_executor(None, scan_networks)
+            ip = await loop.run_in_executor(None, ip_addr)
+            if state.get("wifi", {}).get("connected"):
+                state["wifi"]["ip"] = ip
+        except Exception:
+            pass
+        await asyncio.sleep(10)
 
 
 def read_json(obj):
@@ -287,11 +315,11 @@ async def main():
         ThothChar("/org/bluez/thoth/service0/char1", CHAR_STATUS, ["read", "notify"],
                   read_fn=lambda: read_json(state)),
         ThothChar("/org/bluez/thoth/service0/char2", CHAR_SCAN, ["read"],
-                  read_fn=lambda: read_json(scan_networks())),
+                  read_fn=lambda: read_json(_scan_cache)),
         ThothChar("/org/bluez/thoth/service0/char3", CHAR_DEVICE_ID, ["read"],
                   read_fn=lambda: device_id().encode()),
         ThothChar("/org/bluez/thoth/service0/char4", CHAR_NODE_INFO, ["read"],
-                  read_fn=lambda: read_json({"device_id": device_id(), "ip": ip_addr(), "port": 5000})),
+                  read_fn=lambda: read_json({"device_id": device_id(), "ip": state.get("wifi", {}).get("ip") or "", "port": 5000})),
     ]
     svc = GattService("/org/bluez/thoth/service0")
     bus.export("/org/bluez/thoth/service0", svc)
@@ -310,6 +338,7 @@ async def main():
     await adv_mgr.call_register_advertisement("/org/bluez/thoth/advertisement0", {})
     print(f"shim {SHIM_VERSION} advertising thothcraft-room1-{device_id()}", flush=True)
 
+    asyncio.create_task(_scan_refresher())
     await asyncio.Future()
 
 
