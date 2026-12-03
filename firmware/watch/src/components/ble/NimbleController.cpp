@@ -106,12 +106,13 @@ void NimbleController::Init() {
   ASSERT(rc == 0);
   rc = ble_hs_id_infer_auto(0, &addrType);
   ASSERT(rc == 0);
+  Pinetime::Controllers::Ble::BleAddress address;
+  rc = ble_hs_id_copy_addr(addrType, address.data(), nullptr);
+  ASSERT(rc == 0);
+  snprintf(deviceName, sizeof(deviceName), "thothcraft-watch-%02x%02x", address[4], address[5]);
   rc = ble_svc_gap_device_name_set(deviceName);
   ASSERT(rc == 0);
   rc = ble_svc_gap_device_appearance_set(0xC2);
-  ASSERT(rc == 0);
-  Pinetime::Controllers::Ble::BleAddress address;
-  rc = ble_hs_id_copy_addr(addrType, address.data(), nullptr);
   ASSERT(rc == 0);
 
   bleController.Address(std::move(address));

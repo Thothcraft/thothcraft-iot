@@ -6,11 +6,14 @@ change it when any device's GATT surface changes.
 
 ## Advertised names
 
+Canonical advert format: `thothcraft-<role>-<id6>` (id6 = machine-id/device-id
+prefix). Legacy names keep matching app-side for already-flashed nodes.
+
 | Device | BLE name | Notes |
 |---|---|---|
-| room node (RPi) | `thoth-node` / `thoth-<hostname>` | hostname assigned on first boot |
+| room node (RPi) | `thothcraft-room1-<id6>` | provisioning shim + daemon both advertise this (always-on) |
 | ESP32 CSI | `thoth-csi-rx` / `thoth-csi-tx` / `thoth-csi-zb` | per-variant |
-| watch | `thothWatch` | InfiniTime fork |
+| watch | `thothcraft-watch-<id6>` (target; ships `thothWatch` until firmware rename) | InfiniTime fork |
 | earbuds | `thothBuds` | EriksPineBuds fork |
 | necklace | `thoth` → `thothNecklace` | record-only; renamed via device-name char on connect |
 

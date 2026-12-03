@@ -86,7 +86,8 @@ namespace Pinetime {
       void PersistBond(struct ble_gap_conn_desc& desc);
       void RestoreBond();
 
-      static constexpr const char* deviceName = "thothWatch";
+      // Set at init: thothcraft-watch-<mac tail> (ble-contract naming).
+      char deviceName[24] = "thothcraft-watch";
       Pinetime::System::SystemTask& systemTask;
       Ble& bleController;
       DateTime& dateTimeController;
