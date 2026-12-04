@@ -259,11 +259,17 @@ class _Handler(BaseHTTPRequestHandler):
         # device_id/name are already broadcast in the BLE advert.
         if path == "/api/v1/whoami":
             d = self.daemon
-            return self._json(200, {
+            out = {
                 "device_id": d.device_id if d else None,
                 "name": getattr(d.config, "device_name", None) if d else None,
                 "service": "thoth",
-            })
+            }
+            # Opt-in LAN token share: lets zero-credential clients (phone app
+            # subnet sweep) recover full access without the Brain link swap.
+            # Off by default — prod nodes keep token-gated discovery.
+            if d and d.config.get("lan.token_share"):
+                out["token"] = d.config.local_token
+            return self._json(200, out)
         if serve_ui and path.startswith("/assets/"):
             return self._static(path)
         if path.startswith("/api/captures/") and path.endswith("/download") \

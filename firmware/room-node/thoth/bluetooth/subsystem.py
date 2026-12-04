@@ -396,7 +396,7 @@ class BluetoothSubsystem:
         return fn if callable(fn) else default
 
     def _node_info_default(self) -> Dict[str, Any]:
-        return {
+        info = {
             "device_id": self._device_id,
             "name": str(self._conf(
                 "ble.local_name", self._conf("device_name", "room1"))),
@@ -405,6 +405,11 @@ class BluetoothSubsystem:
             "port": int(self._conf("local_port", 5000)),
             "format": "thoth.node/v1",
         }
+        # Same opt-in share as /api/v1/whoami — over BLE the phone finishes
+        # onboarding without the Brain-session link swap.
+        if self._conf("lan.token_share", False):
+            info["token"] = self._conf("local_token", "")
+        return info
 
     async def _peripheral_task(self) -> None:
         """Host the commissioning GATT service + presence advertisement so

@@ -50,6 +50,20 @@ def device_id():
         return "000000"
 
 
+def shared_token():
+    """local_token when the node opts into LAN token share — lets the
+    phone finish BLE onboarding without the Brain-session link swap."""
+    import glob
+    for cfg_path in glob.glob("/home/*/.thoth/config.json") + ["/root/.thoth/config.json"]:
+        try:
+            cfg = json.load(open(cfg_path))
+        except Exception:
+            continue
+        if cfg.get("lan.token_share"):
+            return str(cfg.get("local_token") or "")
+    return ""
+
+
 def ip_addr():
     r = nmcli("-t", "-f", "IP4.ADDRESS", "device", "show", "wlan0")
     for line in r.stdout.splitlines():
@@ -330,7 +344,7 @@ async def main():
         ThothChar("/org/bluez/thoth/service0/char3", CHAR_DEVICE_ID, ["read"],
                   read_fn=lambda: device_id().encode()),
         ThothChar("/org/bluez/thoth/service0/char4", CHAR_NODE_INFO, ["read"],
-                  read_fn=lambda: read_json({"device_id": device_id(), "ip": state.get("wifi", {}).get("ip") or "", "port": 5000})),
+                  read_fn=lambda: read_json({"device_id": device_id(), "ip": state.get("wifi", {}).get("ip") or "", "port": 5000, "token": shared_token()})),
     ]
     svc = GattService("/org/bluez/thoth/service0")
     bus.export("/org/bluez/thoth/service0", svc)
