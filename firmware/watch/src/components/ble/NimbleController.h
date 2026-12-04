@@ -5,6 +5,7 @@
 #define min // workaround: nimble's min/max macros conflict with libstdc++
 #define max
 #include <host/ble_gap.h>
+#include <nimble/nimble_npl.h>
 #undef max
 #undef min
 #include "components/ble/AlertNotificationClient.h"
@@ -81,6 +82,7 @@ namespace Pinetime {
 
       void EnableRadio();
       void DisableRadio();
+      void CheckAdvertising();
 
     private:
       void PersistBond(struct ble_gap_conn_desc& desc);
@@ -115,6 +117,11 @@ namespace Pinetime {
       uint16_t connectionHandle = BLE_HS_CONN_HANDLE_NONE;
       uint8_t fastAdvCount = 0;
       uint8_t bondId[16] = {0};
+      /* Periodic advert watchdog — the 2s advert bursts only restart off
+       * GAP events, so any path that misses a restart leaves the watch
+       * permanently silent. This re-arms adverts whenever the radio is
+       * enabled and unconnected. */
+      struct ble_npl_callout advWatchdog {};
     };
 
     static NimbleController* nptr;

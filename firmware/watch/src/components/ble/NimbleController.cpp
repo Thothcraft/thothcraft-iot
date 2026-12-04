@@ -12,6 +12,7 @@
 #include <controller/ble_hw.h>
 #include <services/gap/ble_svc_gap.h>
 #include <services/gatt/ble_svc_gatt.h>
+#include <nimble/nimble_port.h>
 #undef max
 #undef min
 #include "components/ble/BleController.h"
@@ -71,6 +72,12 @@ void nimble_on_sync(void) {
 int GAPEventCallback(struct ble_gap_event* event, void* arg) {
   auto nimbleController = static_cast<NimbleController*>(arg);
   return nimbleController->OnGAPEvent(event);
+}
+
+void nimble_adv_watchdog(struct ble_npl_event* /*ev*/) {
+  if (nptr != nullptr) {
+    nptr->CheckAdvertising();
+  }
 }
 
 void NimbleController::Init() {
@@ -137,6 +144,20 @@ void NimbleController::Init() {
   RestoreBond();
 
   StartAdvertising();
+  ble_npl_callout_init(&advWatchdog, nimble_port_get_dflt_eventq(), nimble_adv_watchdog, this);
+  CheckAdvertising();
+}
+
+/* Runs on the BLE host event queue every ~10s: if the radio is enabled
+ * and unconnected but the advert chain broke (missed ADV_COMPLETE,
+ * state desync, ...), re-arm advertising. Never trusts the advert chain
+ * to repair itself — this is what keeps the watch discoverable. */
+void NimbleController::CheckAdvertising() {
+  if (bleController.IsRadioEnabled() && !bleController.IsConnected() && !ble_gap_adv_active()) {
+    fastAdvCount = 0;
+    StartAdvertising();
+  }
+  ble_npl_callout_reset(&advWatchdog, ble_npl_time_ms_to_ticks32(10000));
 }
 
 void NimbleController::StartAdvertising() {
@@ -229,7 +250,12 @@ int NimbleController::OnGAPEvent(ble_gap_event* event) {
       connectionHandle = BLE_HS_CONN_HANDLE_NONE;
       if (bleController.IsConnected()) {
         bleController.Disconnect();
-        fastAdvCount = 0;
+      }
+      /* Always resume advertising after a link drop — gating this on
+       * IsConnected() leaves the radio permanently silent when the
+       * controller state desyncs from the stack's connection state. */
+      fastAdvCount = 0;
+      if (bleController.IsRadioEnabled()) {
         StartAdvertising();
       }
       break;
