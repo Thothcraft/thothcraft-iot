@@ -22,7 +22,7 @@ prefix). Legacy names keep matching app-side for already-flashed nodes.
 | UUID | Device | Purpose |
 |---|---|---|
 | `a0630100-…` | room node | WiFi commissioning (unprovisioned beacon `thoth-setup-*`) |
-| `a0630101-…` | room node | WiFi creds write char — app posts `{"ssid","psk"}` |
+| `a0630101-…` | room node | WiFi creds write char — app posts `{"ssid","psk"}`; `{"forget":true}` drops the saved connection → state returns to `idle` |
 | `32403790-…` | watch | IMU service (accel stream → `imu.window.v1` subject `watch`) |
 | DIS `2a26` | all | firmware revision string |
 | DFU / SMP | watch, necklace | MCUboot OTA (see `firmware/necklace/docs/cv1-bootloader.md`) |

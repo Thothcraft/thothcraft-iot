@@ -189,6 +189,17 @@ def _join_and_report(ssid, psk, hidden):
 def on_configure(data):
     try:
         cred = json.loads(data.decode(errors="replace"))
+        if cred.get("forget"):
+            print("on_configure: forget wifi", flush=True)
+            nmcli("con", "delete", "thoth-wifi")
+            try:
+                os.remove("/etc/thoth-wifi-done")
+            except OSError:
+                pass
+            state["wifi"] = {"connected": False}
+            state["error"] = state["last_error"] = ""
+            push_state("idle")
+            return
         ssid = cred.get("ssid", "")
         print(f"on_configure: ssid={ssid!r} hidden={bool(cred.get('hidden'))}", flush=True)
         if not ssid:
