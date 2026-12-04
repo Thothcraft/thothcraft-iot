@@ -17,6 +17,7 @@
 #undef min
 #include "components/ble/BleController.h"
 #include "components/ble/NotificationManager.h"
+#include "components/firmwarevalidator/FirmwareValidator.h"
 #include "components/datetime/DateTimeController.h"
 #include "components/fs/FS.h"
 #include "systemtask/SystemTask.h"
@@ -157,6 +158,9 @@ void NimbleController::CheckAdvertising() {
     fastAdvCount = 0;
     StartAdvertising();
   }
+  /* ~10s of healthy host-task uptime is also proof the image runs —
+   * confirms a DFU'd image even if no central ever connects. */
+  FirmwareValidator().Validate();
   ble_npl_callout_reset(&advWatchdog, ble_npl_time_ms_to_ticks32(10000));
 }
 
@@ -233,6 +237,11 @@ int NimbleController::OnGAPEvent(ble_gap_event* event) {
         bleController.Connect();
         systemTask.PushMessage(Pinetime::System::Messages::BleConnected);
         // Service discovery is deferred via systemtask
+        /* A live central link proves the freshly-DFU'd image actually
+         * runs — confirm it to mcuboot so a later reset can't silently
+         * roll back to the previous image (the validation screen's
+         * "any reboot will rollback" trap for a headless sensor). */
+        FirmwareValidator().Validate();
       }
       break;
 
