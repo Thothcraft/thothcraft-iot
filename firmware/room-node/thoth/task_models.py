@@ -251,6 +251,7 @@ class TaskModelHub:
         if self.cal.get("background"):
             self.snr.background = np.asarray(self.cal["background"], dtype=np.float32)
         self._frames: Deque[Tuple[float, Dict[str, Tuple[float, int]]]] = deque(maxlen=50)
+        self._occupied_since: Optional[float] = None
         # 1 Hz decimated SNR history for the home timeline graph — ~2 h.
         self._history: Deque[Dict[str, Any]] = deque(maxlen=7200)
         self._history_last_ts = 0.0
@@ -387,7 +388,19 @@ class TaskModelHub:
             if sess and sess["kind"] == "room" and sess.get("current") == "EMPTY":
                 if len(sess["empty_views"]) < 1200:
                     sess["empty_views"].append(views[1])
-            sc = self.snr.scores(views[1], learn=self._presence_label_hint() != "occupied")
+            # Presence lock guard: a latched "occupied" label must not freeze
+            # background learning forever — radar drift can hold SNR above
+            # threshold, which holds the label, which freezes learning. After
+            # learn_lock_s of continuous occupancy, resume adapting.
+            hint = self._presence_label_hint()
+            if hint == "occupied":
+                self._occupied_since = self._occupied_since or now
+            else:
+                self._occupied_since = None
+            lock_s = float(self._sensing_cfg().get("learn_lock_s", 900.0))
+            learn = hint != "occupied" or (
+                self._occupied_since is not None and now - self._occupied_since > lock_s)
+            sc = self.snr.scores(views[1], learn=learn)
             if sc is not None:
                 self._frames.append((float(s.timestamp), sc))
                 if s.timestamp - self._history_last_ts >= 1.0:
