@@ -1,3 +1,4 @@
+#include "components/firmwarevalidator/FirmwareValidator.h"
 #include "systemtask/SystemTask.h"
 #include <hal/nrf_rtc.h>
 #include <libraries/gpiote/app_gpiote.h>
@@ -12,7 +13,6 @@
 #include "drivers/SpiMaster.h"
 #include "drivers/SpiNorFlash.h"
 #include "drivers/TwiMaster.h"
-#include "drivers/Hrs3300.h"
 #include "drivers/PinMap.h"
 #include "main.h"
 #include "BootErrors.h"
@@ -43,13 +43,10 @@ SystemTask::SystemTask(Drivers::SpiMaster& spi,
                        Controllers::AlarmController& alarmController,
                        Drivers::Watchdog& watchdog,
                        Pinetime::Controllers::NotificationManager& notificationManager,
-                       Pinetime::Drivers::Hrs3300& heartRateSensor,
                        Pinetime::Controllers::MotionController& motionController,
                        Pinetime::Drivers::Bma421& motionSensor,
                        Controllers::Settings& settingsController,
-                       Pinetime::Controllers::HeartRateController& heartRateController,
                        Pinetime::Applications::DisplayApp& displayApp,
-                       Pinetime::Applications::HeartRateTask& heartRateApp,
                        Pinetime::Controllers::FS& fs,
                        Pinetime::Controllers::TouchHandler& touchHandler,
                        Pinetime::Controllers::ButtonHandler& buttonHandler)
@@ -64,13 +61,10 @@ SystemTask::SystemTask(Drivers::SpiMaster& spi,
     alarmController {alarmController},
     watchdog {watchdog},
     notificationManager {notificationManager},
-    heartRateSensor {heartRateSensor},
     motionSensor {motionSensor},
     settingsController {settingsController},
-    heartRateController {heartRateController},
     motionController {motionController},
     displayApp {displayApp},
-    heartRateApp(heartRateApp),
     fs {fs},
     touchHandler {touchHandler},
     buttonHandler {buttonHandler},
@@ -80,7 +74,6 @@ SystemTask::SystemTask(Drivers::SpiMaster& spi,
                      notificationManager,
                      batteryController,
                      spiNorFlash,
-                     heartRateController,
                      motionController,
                      fs) {
 }
@@ -145,10 +138,6 @@ void SystemTask::Work() {
   displayApp.Register(&nimbleController.navigation());
   displayApp.Start(bootError);
 
-  heartRateSensor.Init();
-  heartRateSensor.Disable();
-  heartRateApp.Start();
-
   buttonHandler.Init(this);
 
   // Setup Interrupts
@@ -190,6 +179,8 @@ void SystemTask::Work() {
   // to be 100ms apart
   TickType_t lastStateUpdate = xTaskGetTickCount() - stateUpdatePeriod; // Force immediate run
   TickType_t elapsed;
+  const auto startupComplete = xTaskGetTickCount();
+  bool firmwareValidated = Controllers::FirmwareValidator().IsValidated();
 
 #pragma clang diagnostic push
 #pragma ide diagnostic ignored "EndlessLoop"
@@ -396,6 +387,10 @@ void SystemTask::Work() {
         watchdog.Reload();
       }
       lastStateUpdate = xTaskGetTickCount();
+      if (!firmwareValidated && lastStateUpdate - startupComplete >= pdMS_TO_TICKS(10000)) {
+        Controllers::FirmwareValidator().Validate();
+        firmwareValidated = true;
+      }
     }
   }
 #pragma clang diagnostic pop
@@ -420,7 +415,6 @@ void SystemTask::GoToRunning() {
   }
 
   displayApp.PushMessage(Pinetime::Applications::Display::Messages::GoToRunning);
-  heartRateApp.PushMessage(Pinetime::Applications::HeartRateTask::Messages::WakeUp);
 
   if (bleController.IsRadioEnabled() && !bleController.IsConnected()) {
     nimbleController.RestartFastAdv();
@@ -442,7 +436,6 @@ void SystemTask::GoToSleep() {
   } else {
     displayApp.PushMessage(Pinetime::Applications::Display::Messages::GoToSleep);
   }
-  heartRateApp.PushMessage(Pinetime::Applications::HeartRateTask::Messages::GoToSleep);
 
   state = SystemTaskState::GoingToSleep;
 };

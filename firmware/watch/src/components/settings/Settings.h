@@ -354,7 +354,7 @@ namespace Pinetime {
     private:
       Pinetime::Controllers::FS& fs;
 
-      static constexpr uint32_t settingsVersion = 0x000b;
+      static constexpr uint32_t settingsVersion = 0x000d;
 
       struct SettingsData {
         uint32_t version = settingsVersion;

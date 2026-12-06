@@ -9,14 +9,12 @@ using namespace Pinetime::Drivers;
 namespace {
   int8_t user_i2c_read(uint8_t reg_addr, uint8_t* reg_data, uint32_t length, void* intf_ptr) {
     auto bma421 = static_cast<Bma421*>(intf_ptr);
-    bma421->Read(reg_addr, reg_data, length);
-    return 0;
+    return bma421->Read(reg_addr, reg_data, length) ? BMA4_OK : BMA4_E_COM_FAIL;
   }
 
   int8_t user_i2c_write(uint8_t reg_addr, const uint8_t* reg_data, uint32_t length, void* intf_ptr) {
     auto bma421 = static_cast<Bma421*>(intf_ptr);
-    bma421->Write(reg_addr, reg_data, length);
-    return 0;
+    return bma421->Write(reg_addr, reg_data, length) ? BMA4_OK : BMA4_E_COM_FAIL;
   }
 
   void user_delay(uint32_t period_us, void* /*intf_ptr*/) {
@@ -100,12 +98,12 @@ void Bma421::Reset() {
   twiMaster.Write(deviceAddress, 0x7E, &data, 1);
 }
 
-void Bma421::Read(uint8_t registerAddress, uint8_t* buffer, size_t size) {
-  twiMaster.Read(deviceAddress, registerAddress, buffer, size);
+bool Bma421::Read(uint8_t registerAddress, uint8_t* buffer, size_t size) {
+  return twiMaster.Read(deviceAddress, registerAddress, buffer, size) == TwiMaster::ErrorCodes::NoError;
 }
 
-void Bma421::Write(uint8_t registerAddress, const uint8_t* data, size_t size) {
-  twiMaster.Write(deviceAddress, registerAddress, data, size);
+bool Bma421::Write(uint8_t registerAddress, const uint8_t* data, size_t size) {
+  return twiMaster.Write(deviceAddress, registerAddress, data, size) == TwiMaster::ErrorCodes::NoError;
 }
 
 Bma421::Values Bma421::Process() {
@@ -113,7 +111,9 @@ Bma421::Values Bma421::Process() {
     return {};
   struct bma4_accel rawData;
   struct bma4_accel data;
-  bma4_read_accel_xyz(&rawData, &bma);
+  if (bma4_read_accel_xyz(&rawData, &bma) != BMA4_OK) {
+    return {};
+  }
 
   // Scale the measured ADC counts to units of 'binary milli-g'
   // where 1g = 1024 'binary milli-g' units.

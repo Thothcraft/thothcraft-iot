@@ -77,9 +77,6 @@ void ScanService::Init() {
 
   scanTimer = xTimerCreate("bleScan", pdMS_TO_TICKS(scanCycleMs), pdTRUE,
                            this, ScanTimerCallback);
-  // Scanning is on by default — the watch is a fleet observer; the
-  // control char lets a central cut the duty cycle if needed.
-  StartScan();
 }
 
 int ScanService::OnServiceData(uint16_t /*attributeHandle*/, ble_gatt_access_ctxt* ctxt) {
@@ -98,12 +95,14 @@ int ScanService::OnServiceData(uint16_t /*attributeHandle*/, ble_gatt_access_ctx
 void ScanService::SubscribeNotification(uint16_t attributeHandle) {
   if (attributeHandle == scanResultHandle) {
     scanResultNotificationEnabled = true;
+    StartScan();
   }
 }
 
 void ScanService::UnsubscribeNotification(uint16_t attributeHandle) {
   if (attributeHandle == scanResultHandle) {
     scanResultNotificationEnabled = false;
+    StopScan();
   }
 }
 
@@ -113,7 +112,10 @@ void ScanService::StartScan() {
   }
   scanEnabled = true;
   if (!addrResolved) {
-    ble_hs_id_infer_auto(0, &ownAddrType);
+    if (ble_hs_id_infer_auto(0, &ownAddrType) != 0) {
+      scanEnabled = false;
+      return;
+    }
     addrResolved = true;
   }
   if (scanTimer != nullptr) {

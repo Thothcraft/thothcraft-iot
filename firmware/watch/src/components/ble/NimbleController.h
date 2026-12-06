@@ -16,13 +16,11 @@
 #include "components/ble/DeviceInformationService.h"
 #include "components/ble/DfuService.h"
 #include "components/ble/FSService.h"
-#include "components/ble/HeartRateService.h"
 #include "components/ble/ImmediateAlertService.h"
 #include "components/ble/MusicService.h"
 #include "components/ble/NavigationService.h"
 #include "components/ble/ServiceDiscovery.h"
 #include "components/ble/MotionService.h"
-#include "components/ble/ScanService.h"
 #include "components/ble/SimpleWeatherService.h"
 #include "components/fs/FS.h"
 
@@ -49,7 +47,6 @@ namespace Pinetime {
                        NotificationManager& notificationManager,
                        Battery& batteryController,
                        Pinetime::Drivers::SpiNorFlash& spiNorFlash,
-                       HeartRateController& heartRateController,
                        MotionController& motionController,
                        FS& fs);
       void Init();
@@ -107,9 +104,7 @@ namespace Pinetime {
       NavigationService navService;
       BatteryInformationService batteryInformationService;
       ImmediateAlertService immediateAlertService;
-      HeartRateService heartRateService;
       MotionService motionService;
-      ScanService scanService;
       FSService fsService;
       ServiceDiscovery serviceDiscovery;
 

@@ -30,7 +30,8 @@ Hrs3300::Hrs3300(TwiMaster& twiMaster, uint8_t twiAddress) : twiMaster {twiMaste
 void Hrs3300::Init() {
   nrf_gpio_cfg_input(30, NRF_GPIO_PIN_NOPULL);
 
-  Disable();
+  WriteRegister(static_cast<uint8_t>(Registers::Enable), 0x00);
+  WriteRegister(static_cast<uint8_t>(Registers::PDriver), 0);
   vTaskDelay(100);
 
   // HRS disabled, 50ms wait time between ADC conversion period, current 12.5mA
@@ -40,7 +41,7 @@ void Hrs3300::Init() {
   // Note: Setting low nibble to 0x8 per the datasheet results in
   // modulated LED driver output. Setting to 0xF results in clean,
   // steady output during the ADC conversion period.
-  WriteRegister(static_cast<uint8_t>(Registers::PDriver), ledDriveCurrentValue);
+  WriteRegister(static_cast<uint8_t>(Registers::PDriver), 0);
 
   // HRS and ALS both in 15-bit mode results in ~50ms LED drive period
   // and presumably ~50ms ADC conversion period.
@@ -82,6 +83,7 @@ Hrs3300::PackedHrsAls Hrs3300::ReadHrsAls() {
   auto ret = twiMaster.Read(twiAddress, baseOffset, buf, length);
   if (ret != TwiMaster::ErrorCodes::NoError) {
     NRF_LOG_INFO("READ ERROR");
+    return {};
   }
   // hrs
   uint8_t m = static_cast<uint8_t>(Registers::C0DataM) - baseOffset;
@@ -108,7 +110,7 @@ void Hrs3300::WriteRegister(uint8_t reg, uint8_t data) {
 }
 
 uint8_t Hrs3300::ReadRegister(uint8_t reg) {
-  uint8_t value;
+  uint8_t value = 0;
   auto ret = twiMaster.Read(twiAddress, reg, &value, 1);
   if (ret != TwiMaster::ErrorCodes::NoError)
     NRF_LOG_INFO("READ ERROR");

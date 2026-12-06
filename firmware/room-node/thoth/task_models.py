@@ -501,7 +501,7 @@ class TaskModelHub:
                         "sector": sector, "band": band}
             # Per-zone override applies to the sector's margin check too.
             if self.cal.get("zone_thresholds") and z in self.cal["zone_thresholds"]:
-                zones[z]["occupied"] = bool(in_band and sec["snr_db"] > zones[z]["threshold_db"])
+                zones[z]["occupied"] = bool(frames and in_band and sec["snr_db"] > zones[z]["threshold_db"])
         presence = self.latest.get("presence") or {}
         zone_pred = self.latest.get("zone") or {}
         return {"ts": now, "frames": len(frames),
@@ -523,12 +523,21 @@ class TaskModelHub:
         frames = [f for t, f in self._frames if now - t <= 2.5][-10:]
         if not frames:
             return None
-        th = self._thresholds()
-        margins = {d: float(np.mean([f[d][0] for f in frames])) - th[d] for d in SECTORS}
-        exceed = [any(f[d][0] > th[d] for d in SECTORS) for f in frames]
+        r_th = float(self.cal.get("r_th_m", self.snr.max_range_m / 2.0))
+        thresholds = {z: self.zone_threshold(z) for z in ZONES}
+        frame_margins = []
+        for frame in frames:
+            margins = {}
+            for direction in SECTORS:
+                snr, row = frame[direction]
+                band = "NEAR" if self.snr.row_to_m(row) <= r_th else "FAR"
+                margins[direction] = snr - thresholds[f"{direction}_{band}"]
+            frame_margins.append(margins)
+        margins = {d: float(np.mean([f[d] for f in frame_margins])) for d in SECTORS}
+        exceed = sum(max(f.values()) > 0 for f in frame_margins)
         best = max(SECTORS, key=lambda d: margins[d])
         rows = [f[best][1] for f in frames]
-        return {"frames": len(frames), "exceed": sum(exceed), "margins": margins,
+        return {"frames": len(frames), "exceed": exceed, "margins": margins,
                 "snr": {d: float(np.mean([f[d][0] for f in frames])) for d in SECTORS},
                 "best": best, "range_m": self.snr.row_to_m(float(np.median(rows)))}
 

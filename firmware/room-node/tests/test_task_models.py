@@ -142,6 +142,23 @@ def test_presence_and_zone_occupied(hub):
     assert zone["label"].endswith(("NEAR", "FAR"))
 
 
+def test_zone_threshold_changes_snr_presence_and_location(hub):
+    _feed(hub, [_views()] * 30)
+    hub.set_thresholds(zones={"R_NEAR": 60.0}, r_th_m=2.0)
+    readings = [_views(14.0, "R", row=6)] * 10
+    _feed(hub, readings)
+    snapshot = hub.sensing_snapshot()
+    assert snapshot["presence"] == "empty"
+    assert not snapshot["zones"]["R_NEAR"]["occupied"]
+
+    hub.set_thresholds(zones={"R_NEAR": 3.0})
+    _feed(hub, readings)
+    snapshot = hub.sensing_snapshot()
+    assert snapshot["presence"] == "occupied"
+    assert snapshot["zone"] == "R_NEAR"
+    assert snapshot["zones"]["R_NEAR"]["occupied"]
+
+
 def test_zone_empty_when_presence_empty(hub):
     _feed(hub, [_views()] * 30)
     preds = _feed(hub, [_views()] * 10)

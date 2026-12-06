@@ -17,7 +17,6 @@
 #undef min
 #include "components/ble/BleController.h"
 #include "components/ble/NotificationManager.h"
-#include "components/firmwarevalidator/FirmwareValidator.h"
 #include "components/datetime/DateTimeController.h"
 #include "components/fs/FS.h"
 #include "systemtask/SystemTask.h"
@@ -30,7 +29,6 @@ NimbleController::NimbleController(Pinetime::System::SystemTask& systemTask,
                                    NotificationManager& notificationManager,
                                    Battery& batteryController,
                                    Pinetime::Drivers::SpiNorFlash& spiNorFlash,
-                                   HeartRateController& heartRateController,
                                    MotionController& motionController,
                                    FS& fs)
   : systemTask {systemTask},
@@ -48,9 +46,7 @@ NimbleController::NimbleController(Pinetime::System::SystemTask& systemTask,
     weatherService {dateTimeController},
     batteryInformationService {batteryController},
     immediateAlertService {systemTask, notificationManager},
-    heartRateService {*this, heartRateController},
     motionService {*this, motionController},
-    scanService {*this},
     fsService {systemTask, fs},
     serviceDiscovery({&currentTimeClient, &alertNotificationClient}) {
 }
@@ -104,9 +100,7 @@ void NimbleController::Init() {
   dfuService.Init();
   batteryInformationService.Init();
   immediateAlertService.Init();
-  heartRateService.Init();
   motionService.Init();
-  scanService.Init();
   fsService.Init();
 
   int rc;
@@ -158,13 +152,14 @@ void NimbleController::CheckAdvertising() {
     fastAdvCount = 0;
     StartAdvertising();
   }
-  /* ~10s of healthy host-task uptime is also proof the image runs —
-   * confirms a DFU'd image even if no central ever connects. */
-  FirmwareValidator().Validate();
   ble_npl_callout_reset(&advWatchdog, ble_npl_time_ms_to_ticks32(10000));
 }
 
 void NimbleController::StartAdvertising() {
+  if (!bleController.IsRadioEnabled() || bleController.IsConnected() || !ble_hs_synced() || ble_gap_adv_active()) {
+    return;
+  }
+
   struct ble_gap_adv_params adv_params;
   struct ble_hs_adv_fields fields;
   struct ble_hs_adv_fields rsp_fields;
@@ -186,9 +181,6 @@ void NimbleController::StartAdvertising() {
   }
 
   fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-  fields.uuids16 = &HeartRateService::heartRateServiceUuid;
-  fields.num_uuids16 = 1;
-  fields.uuids16_is_complete = 1;
   fields.uuids128 = &DfuService::serviceUuid;
   fields.num_uuids128 = 1;
   fields.uuids128_is_complete = 1;
@@ -198,15 +190,16 @@ void NimbleController::StartAdvertising() {
   rsp_fields.name_len = strlen(deviceName);
   rsp_fields.name_is_complete = 1;
 
-  int rc;
-  rc = ble_gap_adv_set_fields(&fields);
-  ASSERT(rc == 0);
-
-  rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
-  ASSERT(rc == 0);
-
-  rc = ble_gap_adv_start(addrType, NULL, 2000, &adv_params, GAPEventCallback, this);
-  ASSERT(rc == 0);
+  int rc = ble_gap_adv_set_fields(&fields);
+  if (rc == 0) {
+    rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
+  }
+  if (rc == 0) {
+    rc = ble_gap_adv_start(addrType, nullptr, 2000, &adv_params, GAPEventCallback, this);
+  }
+  if (rc != 0) {
+    NRF_LOG_INFO("Advertising start failed: %d", rc);
+  }
 }
 
 int NimbleController::OnGAPEvent(ble_gap_event* event) {
@@ -237,11 +230,6 @@ int NimbleController::OnGAPEvent(ble_gap_event* event) {
         bleController.Connect();
         systemTask.PushMessage(Pinetime::System::Messages::BleConnected);
         // Service discovery is deferred via systemtask
-        /* A live central link proves the freshly-DFU'd image actually
-         * runs — confirm it to mcuboot so a later reset can't silently
-         * roll back to the previous image (the validation screen's
-         * "any reboot will rollback" trap for a headless sensor). */
-        FirmwareValidator().Validate();
       }
       break;
 
@@ -361,17 +349,11 @@ int NimbleController::OnGAPEvent(ble_gap_event* event) {
                    event->subscribe.prev_indicate);
 
       if (event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_TERM) {
-        heartRateService.UnsubscribeNotification(event->subscribe.attr_handle);
         motionService.UnsubscribeNotification(event->subscribe.attr_handle);
-        scanService.UnsubscribeNotification(event->subscribe.attr_handle);
       } else if (event->subscribe.prev_notify == 0 && event->subscribe.cur_notify == 1) {
-        heartRateService.SubscribeNotification(event->subscribe.attr_handle);
         motionService.SubscribeNotification(event->subscribe.attr_handle);
-        scanService.SubscribeNotification(event->subscribe.attr_handle);
       } else if (event->subscribe.prev_notify == 1 && event->subscribe.cur_notify == 0) {
-        heartRateService.UnsubscribeNotification(event->subscribe.attr_handle);
         motionService.UnsubscribeNotification(event->subscribe.attr_handle);
-        scanService.UnsubscribeNotification(event->subscribe.attr_handle);
       }
       break;
 

@@ -111,7 +111,7 @@ void MotionService::OnNewStepCountValue(uint32_t stepCount) {
 
   uint16_t connectionHandle = nimble.connHandle();
 
-  if (connectionHandle == 0 || connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
+  if (connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
     return;
   }
 
@@ -125,14 +125,16 @@ void MotionService::OnNewMotionValues(int16_t x, int16_t y, int16_t z) {
 
   uint16_t connectionHandle = nimble.connHandle();
 
-  if (connectionHandle == 0 || connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
+  if (connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
     return;
   }
 
   if (motionValuesNotificationEnabled) {
     int16_t buffer[3] = {x, y, z};
     auto* om = ble_hs_mbuf_from_flat(buffer, 3 * sizeof(int16_t));
-    ble_gattc_notify_custom(connectionHandle, motionValuesHandle, om);
+    if (om != nullptr) {
+      ble_gattc_notify_custom(connectionHandle, motionValuesHandle, om);
+    }
   }
 
   // thoth-fork: timestamped+sequenced variant — tick = ms since boot
@@ -147,7 +149,9 @@ void MotionService::OnNewMotionValues(int16_t x, int16_t y, int16_t z) {
       uint8_t seq;
     } buffer = {x, y, z, static_cast<uint32_t>(xTaskGetTickCount()), stampedSeq++};
     auto* om = ble_hs_mbuf_from_flat(&buffer, sizeof(buffer));
-    ble_gattc_notify_custom(connectionHandle, motionStampedHandle, om);
+    if (om != nullptr) {
+      ble_gattc_notify_custom(connectionHandle, motionStampedHandle, om);
+    }
   }
 }
 

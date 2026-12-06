@@ -18,7 +18,6 @@ namespace Pinetime {
     class Ble;
     class AlarmController;
     class NotificationManager;
-    class HeartRateController;
     class MotionController;
   }
 
@@ -35,7 +34,6 @@ namespace Pinetime {
                             const Controllers::AlarmController& alarmController,
                             Controllers::NotificationManager& notificationManager,
                             Controllers::Settings& settingsController,
-                            Controllers::HeartRateController& heartRateController,
                             Controllers::MotionController& motionController);
         ~WatchFaceThothcraft() override;
 
@@ -45,8 +43,6 @@ namespace Pinetime {
         Utility::DirtyValue<std::chrono::time_point<std::chrono::system_clock, std::chrono::minutes>> currentDateTime {};
         Utility::DirtyValue<std::chrono::time_point<std::chrono::system_clock, std::chrono::days>> currentDate;
         Utility::DirtyValue<uint32_t> stepCount {};
-        Utility::DirtyValue<uint8_t> heartbeat {};
-        Utility::DirtyValue<bool> heartbeatRunning {};
         Utility::DirtyValue<bool> notificationState {};
         Utility::DirtyValue<bool> linked {};
 
@@ -65,7 +61,6 @@ namespace Pinetime {
         lv_obj_t* label_ampm;
         lv_obj_t* label_date;
         lv_obj_t* label_link;
-        lv_obj_t* heartbeatValue;
         lv_obj_t* stepValue;
         lv_obj_t* notificationIcon;
 
@@ -73,7 +68,6 @@ namespace Pinetime {
         const Controllers::Ble& bleController;
         Controllers::NotificationManager& notificationManager;
         Controllers::Settings& settingsController;
-        Controllers::HeartRateController& heartRateController;
         Controllers::MotionController& motionController;
 
         lv_task_t* taskRefresh;
@@ -93,7 +87,6 @@ namespace Pinetime {
                                                 controllers.alarmController,
                                                 controllers.notificationManager,
                                                 controllers.settingsController,
-                                                controllers.heartRateController,
                                                 controllers.motionController);
       };
 

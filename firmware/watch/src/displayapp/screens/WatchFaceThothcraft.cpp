@@ -8,7 +8,6 @@
 #include "components/battery/BatteryController.h"
 #include "components/ble/BleController.h"
 #include "components/ble/NotificationManager.h"
-#include "components/heartrate/HeartRateController.h"
 #include "components/motion/MotionController.h"
 #include "components/settings/Settings.h"
 
@@ -47,14 +46,12 @@ WatchFaceThothcraft::WatchFaceThothcraft(Controllers::DateTime& dateTimeControll
                                          const Controllers::AlarmController& alarmController,
                                          Controllers::NotificationManager& notificationManager,
                                          Controllers::Settings& settingsController,
-                                         Controllers::HeartRateController& heartRateController,
                                          Controllers::MotionController& motionController)
   : currentDateTime {{}},
     dateTimeController {dateTimeController},
     bleController {bleController},
     notificationManager {notificationManager},
     settingsController {settingsController},
-    heartRateController {heartRateController},
     motionController {motionController},
     statusIcons(batteryController, bleController, alarmController) {
 
@@ -110,10 +107,6 @@ WatchFaceThothcraft::WatchFaceThothcraft(Controllers::DateTime& dateTimeControll
   label_link = MakeLabel(kRust);
   lv_label_set_text_static(label_link, "Open Thothcraft app");
   lv_obj_align(label_link, nullptr, LV_ALIGN_CENTER, 0, 76);
-
-  heartbeatValue = MakeLabel(kRust);
-  lv_label_set_text_static(heartbeatValue, "");
-  lv_obj_align(heartbeatValue, nullptr, LV_ALIGN_IN_BOTTOM_LEFT, 0, 0);
 
   stepValue = MakeLabel(kCream);
   lv_label_set_text_static(stepValue, "0");
@@ -180,16 +173,7 @@ void WatchFaceThothcraft::Refresh() {
     }
   }
 
-  heartbeat = heartRateController.HeartRate();
-  heartbeatRunning = heartRateController.State() != Controllers::HeartRateController::States::Stopped;
-  if (heartbeat.IsUpdated() || heartbeatRunning.IsUpdated()) {
-    if (heartbeatRunning.Get()) {
-      lv_label_set_text_fmt(heartbeatValue, "%s %d", Symbols::heartBeat, heartbeat.Get());
-    } else {
-      lv_label_set_text_static(heartbeatValue, "");
-    }
-    lv_obj_realign(heartbeatValue);
-  }
+
 
   stepCount = motionController.NbSteps();
   if (stepCount.IsUpdated()) {

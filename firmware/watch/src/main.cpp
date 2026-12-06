@@ -24,7 +24,6 @@
 #include <FreeRTOS.h>
 #include <task.h>
 #include <timers.h>
-#include <drivers/Hrs3300.h>
 #include <drivers/Bma421.h>
 
 #include "BootloaderVersion.h"
@@ -58,7 +57,6 @@ Pinetime::Logging::DummyLogger logger;
 
 static constexpr uint8_t touchPanelTwiAddress = 0x15;
 static constexpr uint8_t motionSensorTwiAddress = 0x18;
-static constexpr uint8_t heartRateSensorTwiAddress = 0x44;
 
 Pinetime::Drivers::SpiMaster spi {Pinetime::Drivers::SpiMaster::SpiModule::SPI0,
                                   {Pinetime::Drivers::SpiMaster::BitOrder::Msb_Lsb,
@@ -87,7 +85,6 @@ Pinetime::Drivers::Cst816S touchPanel {twiMaster, touchPanelTwiAddress};
   #include "main.h"
 #endif
 Pinetime::Drivers::Bma421 motionSensor {twiMaster, motionSensorTwiAddress};
-Pinetime::Drivers::Hrs3300 heartRateSensor {twiMaster, heartRateSensorTwiAddress};
 
 TimerHandle_t debounceTimer;
 TimerHandle_t debounceChargeTimer;
@@ -99,7 +96,6 @@ Pinetime::Controllers::Settings settingsController {fs};
 Pinetime::Controllers::MotorController motorController {};
 
 Pinetime::Controllers::HeartRateController heartRateController;
-Pinetime::Applications::HeartRateTask heartRateApp(heartRateSensor, heartRateController, settingsController);
 
 Pinetime::Controllers::DateTime dateTimeController {settingsController};
 Pinetime::Drivers::Watchdog watchdog;
@@ -140,13 +136,10 @@ Pinetime::System::SystemTask systemTask(spi,
                                         alarmController,
                                         watchdog,
                                         notificationManager,
-                                        heartRateSensor,
                                         motionController,
                                         motionSensor,
                                         settingsController,
-                                        heartRateController,
                                         displayApp,
-                                        heartRateApp,
                                         fs,
                                         touchHandler,
                                         buttonHandler);

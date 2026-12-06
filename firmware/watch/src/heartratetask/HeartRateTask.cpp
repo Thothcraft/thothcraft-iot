@@ -92,11 +92,15 @@ HeartRateTask::HeartRateTask(Drivers::Hrs3300& heartRateSensor,
 
 void HeartRateTask::Start() {
   messageQueue = xQueueCreate(10, 1);
-  controller.SetHeartRateTask(this);
-
-  if (pdPASS != xTaskCreate(HeartRateTask::Process, "Heartrate", 500, this, 1, &taskHandle)) {
-    APP_ERROR_HANDLER(NRF_ERROR_NO_MEM);
+  if (messageQueue == nullptr) {
+    return;
   }
+  if (pdPASS != xTaskCreate(HeartRateTask::Process, "Heartrate", 500, this, 1, &taskHandle)) {
+    vQueueDelete(messageQueue);
+    messageQueue = nullptr;
+    return;
+  }
+  controller.SetHeartRateTask(this);
 }
 
 void HeartRateTask::Process(void* instance) {
@@ -105,6 +109,7 @@ void HeartRateTask::Process(void* instance) {
 }
 
 void HeartRateTask::Work() {
+  heartRateSensor.Init();
   // measurementStartTime is always initialised before use by StartMeasurement
   // Need to initialise lastMeasurementTime so that the first background measurement happens at a reasonable time
   lastMeasurementTime = xTaskGetTickCount();
@@ -173,6 +178,9 @@ void HeartRateTask::Work() {
 }
 
 void HeartRateTask::PushMessage(HeartRateTask::Messages msg) {
+  if (messageQueue == nullptr) {
+    return;
+  }
   BaseType_t xHigherPriorityTaskWoken = pdFALSE;
   xQueueSendFromISR(messageQueue, &msg, &xHigherPriorityTaskWoken);
   portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
