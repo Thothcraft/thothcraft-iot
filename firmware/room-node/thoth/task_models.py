@@ -251,6 +251,10 @@ class TaskModelHub:
         if self.cal.get("background"):
             self.snr.background = np.asarray(self.cal["background"], dtype=np.float32)
         self._frames: Deque[Tuple[float, Dict[str, Tuple[float, int]]]] = deque(maxlen=50)
+        # Persistence-tracker positions (example_2_track via the whispy
+        # adapter): (ts, fwd_m, lat_m, score). Far more stable than per-frame
+        # SNR argmax — zone labels and the phone room map read this first.
+        self._track: Deque[Tuple[float, float, float, float]] = deque(maxlen=50)
         self._occupied_since: Optional[float] = None
         # 1 Hz decimated SNR history for the home timeline graph — ~2 h.
         self._history: Deque[Dict[str, Any]] = deque(maxlen=7200)
@@ -400,6 +404,7 @@ class TaskModelHub:
             lock_s = float(self._sensing_cfg().get("learn_lock_s", 900.0))
             learn = hint != "occupied" or (
                 self._occupied_since is not None and now - self._occupied_since > lock_s)
+            self._record_track(s)
             sc = self.snr.scores(views[1], learn=learn)
             if sc is not None:
                 self._frames.append((float(s.timestamp), sc))
@@ -490,6 +495,8 @@ class TaskModelHub:
                           "range_m": round(self.snr.row_to_m(row), 2),
                           "occupied": bool(frames) and snr > th[d]}
         r_th = float(self.cal.get("r_th_m", self.snr.max_range_m / 2.0))
+        track = self._track_summary(now)
+        track_zone = f"{track['sector']}_{track['band']}" if track else None
         zones: Dict[str, Any] = {}
         for z in ZONES:
             sector, band = z.split("_", 1)
@@ -502,10 +509,18 @@ class TaskModelHub:
             # Per-zone override applies to the sector's margin check too.
             if self.cal.get("zone_thresholds") and z in self.cal["zone_thresholds"]:
                 zones[z]["occupied"] = bool(frames and in_band and sec["snr_db"] > zones[z]["threshold_db"])
+            # A confirmed tracker position outranks SNR banding: the person
+            # is exactly where the track says, not wherever noise peaked.
+            if track_zone is not None:
+                zones[z]["occupied"] = z == track_zone
         presence = self.latest.get("presence") or {}
         zone_pred = self.latest.get("zone") or {}
         return {"ts": now, "frames": len(frames),
                 "sectors": sectors, "zones": zones, "r_th_m": r_th,
+                "max_range_m": self.snr.max_range_m,
+                "fov_deg": float(self._sensing_cfg().get("fov_deg", 120.0)),
+                "sector_edge_deg": self.snr.theta_s,
+                "track": track,
                 "presence": presence.get("label"), "zone": zone_pred.get("label"),
                 "active": dict(self.active)}
 
@@ -639,6 +654,45 @@ class TaskModelHub:
             return {**base, "label": "unknown", "confidence": 0.0, "scores": {},
                     "meta": {"reason": f"model error: {type(exc).__name__}"}}
 
+    def _record_track(self, sample: Any) -> None:
+        """Capture the example_2 persistence tracker's Cartesian location from
+        a radar_frame payload: ``location`` is [fwd_m, lat_m] sensor-local,
+        ``detection.detected`` is the SNR-gated + persistence-confirmed flag."""
+        payload = getattr(sample, "payload", None)
+        if not isinstance(payload, dict):
+            return
+        det = payload.get("detection") or {}
+        loc = payload.get("location")
+        if not (det.get("detected") and isinstance(loc, (list, tuple)) and len(loc) >= 2):
+            return
+        x, y = loc[0], loc[1]
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (x, y)):
+            return
+        score = payload.get("location_score")
+        self._track.append((float(sample.timestamp), float(x), float(y),
+                            float(score) if isinstance(score, (int, float)) and math.isfinite(score) else 1.0))
+
+    def _track_summary(self, now: float, window_s: float = 2.5) -> Optional[Dict[str, Any]]:
+        """Median tracked position over the window → geometric zone.
+
+        Sector: bearing vs the ±theta_s boundaries the SNR masks use (negative
+        bearing = left, matching ``_ANGLES``); ``swap_lr`` mirrors installs.
+        Band: forward range vs ``r_th_m`` with the usual hysteresis."""
+        pts = [(x, y, s) for t, x, y, s in self._track if now - t <= window_s]
+        if not pts:
+            return None
+        fwd = float(np.median([p[0] for p in pts]))
+        lat = float(np.median([p[1] for p in pts]))
+        if self.snr.swap_lr:
+            lat = -lat
+        rng = float(math.hypot(fwd, lat))
+        bearing = float(math.degrees(math.atan2(lat, fwd))) if rng > 0 else 0.0
+        th = self.snr.theta_s
+        sector = "L" if bearing < -th else "R" if bearing > th else "M"
+        return {"x_m": round(fwd, 2), "y_m": round(lat, 2), "range_m": round(rng, 2),
+                "angle_deg": round(bearing, 1), "sector": sector, "band": self._band(rng),
+                "score": round(float(np.median([p[2] for p in pts])), 3), "frames": len(pts)}
+
     def _band(self, range_m: float) -> str:
         r_th = float(self.cal.get("r_th_m", self.snr.max_range_m / 2.0))
         hyst = float(self._sensing_cfg().get("band_hysteresis_m", 0.25))
@@ -674,6 +728,17 @@ class TaskModelHub:
             return {**base, "label": label, "confidence": round(float(proba[i]), 3),
                     "scores": {c: round(float(p), 3) for c, p in zip(classes, proba)},
                     "meta": {"range_m": round(feats["range_m"], 2)}}
+        track = self._track_summary(now)
+        if track is not None:
+            meta = {"range_m": track["range_m"], "angle_deg": track["angle_deg"],
+                    "track_score": track["score"], "csi_energy": energy,
+                    "r_th_m": float(self.cal.get("r_th_m", self.snr.max_range_m / 2.0)),
+                    "source": "tracker"}
+            if model == "zone-clf@1":
+                meta["fallback"] = "zone-clf@1 untrained — using tracker position"
+            return {**base, "label": f"{track['sector']}_{track['band']}",
+                    "confidence": round(float(presence["confidence"]), 3),
+                    "scores": feats["margins"], "meta": meta}
         direction = presence["meta"].get("direction") or feats["best"]
         band = self._band(feats["range_m"])
         meta = {"range_m": round(feats["range_m"], 2), "csi_energy": energy,
