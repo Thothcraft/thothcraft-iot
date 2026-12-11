@@ -61,6 +61,26 @@ def _lan_ip() -> Optional[str]:
         return None
 
 
+def _compute_link_path():
+    return config_dir() / "compute_link.json"
+
+
+def _compute_link_load():
+    try:
+        import json as _j
+        return _j.loads(_compute_link_path().read_text())
+    except Exception:
+        return {}
+
+
+def _compute_link_save(state: dict) -> None:
+    try:
+        import json as _j
+        _compute_link_path().write_text(_j.dumps(state, indent=2))
+    except Exception as exc:
+        logger.debug("compute-link save failed: %s", exc)
+
+
 class ThothDaemon:
     """Persistent node service — owns the SMA loop and local API."""
 
@@ -78,6 +98,8 @@ class ThothDaemon:
         self.automations.on_fire = self._automation_fired
         self.metadata = MetadataManager()
         self.room = RoomManager(on_change=self._room_changed)
+        self._compute_link: Dict[str, Any] = _compute_link_load()
+        self._brain_sessions: Dict[str, Dict[str, Any]] = {}
         self.window_seconds = window_seconds
         self.tick_hz = tick_hz
 
@@ -591,7 +613,7 @@ class ThothDaemon:
         import socket as _s
         from ..bluetooth.subsystem import _lan_ip
         from .. import __version__
-        return {
+        info = {
             "device_id": self.device_id,
             "name": str(self.config.device_name or "room1"),
             "hostname": _s.gethostname(),
@@ -600,6 +622,138 @@ class ThothDaemon:
             "version": __version__,
             "format": "thoth.node/v1",
         }
+        link = self._compute_link
+        if link.get("paired"):
+            info["compute"] = {
+                "brain_url": link.get("brain_url"),
+                "name": link.get("name"),
+                "linked_at": link.get("linked_at"),
+            }
+        return info
+
+    # -- compute node (edge brain) BLE forwarding -------------------------------
+    # Headless brains ship with no UI: room1 holds the BLE link as central
+    # and forwards the Wi-Fi credentials the phone gave it, then reads the
+    # brain's NODE_INFO so sensory data knows where to land. The link stays
+    # open while the brain retries Wi-Fi — when room1 (re)gains network it
+    # re-pushes credentials.
+    _BRAIN_NAME_KEYS = ("thothcraft-brain", "thoth-brain", "thothbrain")
+
+    def _link_compute_nodes(self) -> None:
+        ble = self._ble
+        if ble is None:
+            return
+        try:
+            for d in ble.seen_now():
+                name = (d.get("name") or "").lower()
+                addr = d.get("address")
+                if not addr or ":" not in addr:
+                    continue
+                if not any(k in name for k in self._BRAIN_NAME_KEYS):
+                    continue
+                st = self._brain_sessions.get(addr)
+                if st is None:
+                    st = {"sent": False}
+                    self._brain_sessions[addr] = st
+                    ble.central_connect(
+                        addr,
+                        subscriptions={
+                            "a0630102-01c4-4d1e-9b2f-0011778899aa":
+                                lambda data, a=addr:
+                                    self._on_brain_status(a, data)},
+                        on_state=lambda a, up:
+                            self._on_brain_state(a, up))
+                    logger.info("compute node seen: %s (%s)",
+                                d.get("name"), addr)
+                elif st.get("connected") and not st.get("sent"):
+                    self._push_creds_to_brain(addr)
+        except Exception:
+            pass
+
+    def _on_brain_state(self, addr: str, connected: bool) -> None:
+        st = self._brain_sessions.setdefault(addr, {"sent": False})
+        st["connected"] = connected
+        if connected:
+            self._push_creds_to_brain(addr)
+        else:
+            st["sent"] = False
+
+    def _on_brain_status(self, addr: str, data: bytes) -> None:
+        """Brain STATUS notify — 'online' means it joined the LAN; any
+        'failed:*' means the creds didn't work: re-push ours (the brain
+        stays linked waiting for exactly this)."""
+        try:
+            import json as _j
+            state = str(_j.loads(data.decode()).get("state") or "")
+        except Exception:
+            return
+        if state == "online":
+            self._read_brain_node_info(addr)
+        elif state.startswith("failed") or state == "provisioning":
+            st = self._brain_sessions.setdefault(addr, {"sent": False})
+            st["sent"] = False
+            self._push_creds_to_brain(addr)
+
+    def _push_creds_to_brain(self, addr: str) -> None:
+        """Forward room1's Wi-Fi creds to the brain's CONFIGURE char —
+        the same {ssid,psk} write the phone made to us. Extra ``node``
+        field tells the brain who its sense partner is."""
+        import json as _j
+        import threading as _th
+        st = self._brain_sessions.setdefault(addr, {"sent": False})
+        if st.get("sending"):
+            return
+        st["sending"] = True
+
+        def _go() -> None:
+            try:
+                from ..provisioning.manager import host_wifi_credentials
+                creds = host_wifi_credentials() or {}
+                if not creds.get("ssid"):
+                    return  # no LAN yet — link stays open, retried on tick
+                payload = {"ssid": creds["ssid"], "psk": creds.get("psk") or "",
+                           "node": self._ble_node_info()}
+                ok = self._ble.central_write(
+                    addr, "a0630101-01c4-4d1e-9b2f-0011778899aa",
+                    _j.dumps(payload).encode())
+                st["sent"] = bool(ok)
+                if ok:
+                    logger.info("forwarded wifi creds to brain %s", addr)
+            except Exception as exc:
+                logger.debug("brain cred push failed: %s", exc)
+            finally:
+                st["sending"] = False
+        _th.Thread(target=_go, name="thoth-brain-push", daemon=True).start()
+
+    def _read_brain_node_info(self, addr: str) -> None:
+        """Brain reports online — read its NODE_INFO for the API handoff
+        and record it as our compute node."""
+        import json as _j
+        import threading as _th
+        import time as _t
+
+        def _go() -> None:
+            try:
+                raw = self._ble.central_read(
+                    addr, "a0630105-01c4-4d1e-9b2f-0011778899aa")
+                if not raw:
+                    return
+                info = _j.loads(raw.decode())
+                ip, port = info.get("ip"), int(info.get("port") or 0)
+                if not ip or not port:
+                    return
+                state = {"brain_url": f"http://{ip}:{port}",
+                         "device_id": info.get("device_id"),
+                         "name": info.get("name"),
+                         "paired": True, "linked_at": int(_t.time())}
+                self._compute_link = state
+                _compute_link_save(state)
+                self.emit_observation("compute.link", {
+                    "brain_url": state["brain_url"], "paired": True})
+                logger.info("compute node linked: %s", state["brain_url"])
+            except Exception as exc:
+                logger.debug("brain node_info read failed: %s", exc)
+        _th.Thread(target=_go, name="thoth-brain-info", daemon=True).start()
 
     def _start_provisioning(self) -> None:
         """Network bring-up: idle → provisioning → online/failed,
@@ -1167,6 +1321,7 @@ class ThothDaemon:
         for state in self.estimators.tick():
             self._emit_state(state)
         self._auto_enroll_nearby()
+        self._link_compute_nodes()
         self._attach_watches()
         if self._sync is None:
             # No streams: still drive time/schedule triggers (no features).

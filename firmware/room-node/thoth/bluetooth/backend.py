@@ -150,6 +150,10 @@ class BleakBackend:
                          data: bytes) -> None:
         await handle.client.write_gatt_char(char_uuid, bytes(data))
 
+    async def read_char(self, handle: CentralHandle, char_uuid: str
+                        ) -> bytes:
+        return bytes(await handle.client.read_gatt_char(char_uuid))
+
     async def disconnect(self, handle: Optional[CentralHandle]) -> None:
         if handle is not None:
             try:

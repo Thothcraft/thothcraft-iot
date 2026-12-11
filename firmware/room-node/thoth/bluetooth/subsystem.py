@@ -498,6 +498,37 @@ class BluetoothSubsystem:
             loop.call_soon_threadsafe(session.task.cancel)
         return True
 
+    def central_read(self, address: str, char_uuid: str,
+                     timeout: float = 8.0) -> Optional[bytes]:
+        """Blocking read on a live central link — run on the BLE loop,
+        waited on from the caller thread. None when unreachable."""
+        import concurrent.futures as _cf
+        loop = self._loop
+        if loop is None:
+            return None
+        ah = self.addr_hash(address, self._salt())
+        with self._lock:
+            session = self._centrals.get(ah)
+        handle = session.handle if session else None
+        if handle is None or not handle.connected:
+            return None
+        fut: "_cf.Future" = _cf.Future()
+
+        async def _r() -> None:
+            try:
+                fut.set_result(
+                    await self._backend.read_char(handle, char_uuid))
+            except Exception as exc:
+                logger.debug("ble central read %s failed: %s",
+                             char_uuid, exc)
+                fut.set_result(None)
+        loop.call_soon_threadsafe(
+            lambda: asyncio.ensure_future(_r()))
+        try:
+            return fut.result(timeout=timeout)
+        except Exception:
+            return None
+
     def central_write(self, address: str, char_uuid: str, data: bytes
                       ) -> bool:
         """Write ``data`` to ``char_uuid`` on a live central link.
