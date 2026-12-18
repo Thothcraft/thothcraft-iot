@@ -15,7 +15,7 @@ usermod -aG sudo,dialout,video,render,gpio,bluetooth,netdev,i2c,spi gad 2>/dev/n
 
 # thoth checkout (owned by gad so first-boot.sh picks SERVICE_USER=gad)
 sudo -u gad sh -c "git clone --depth 1 --filter=blob:none --sparse https://github.com/Thothcraft/thothcraft-iot.git /home/gad/thothcraft-iot && git -C /home/gad/thothcraft-iot sparse-checkout set firmware/room-node" \
-    || sudo -u gad git -C /home/gad/thothcraft-iot pull --ff-only
+    || sudo -u gad sh -c 'cd /home/gad/thothcraft-iot && git fetch --depth 1 origin main && git reset --hard FETCH_HEAD'
 sudo -u gad ln -sfn /home/gad/thothcraft-iot/firmware/room-node /home/gad/thoth
 
 # Patch the two runtime-only systemctl calls (no systemd in chroot)
