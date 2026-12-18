@@ -689,7 +689,8 @@ class ThothDaemon:
             return
         if state == "online":
             self._read_brain_node_info(addr)
-        elif state.startswith("failed") or state == "provisioning":
+        elif (state.startswith("failed") or state == "provisioning"
+              or state == "unprovisioned"):
             st = self._brain_sessions.setdefault(addr, {"sent": False})
             st["sent"] = False
             self._push_creds_to_brain(addr)
@@ -709,9 +710,12 @@ class ThothDaemon:
             try:
                 from ..provisioning.manager import host_wifi_credentials
                 creds = host_wifi_credentials() or {}
-                if not creds.get("ssid"):
-                    return  # no LAN yet — link stays open, retried on tick
-                payload = {"ssid": creds["ssid"], "psk": creds.get("psk") or "",
+                # Always push the node identity — the brain records its
+                # sense partner even before we can offer it Wi-Fi creds
+                # (LAN-connected brains link without them; headless ones
+                # hold the session until a later write brings real creds).
+                payload = {"ssid": creds.get("ssid") or "",
+                           "psk": creds.get("psk") or "",
                            "node": self._ble_node_info()}
                 ok = self._ble.central_write(
                     addr, "a0630101-01c4-4d1e-9b2f-0011778899aa",
