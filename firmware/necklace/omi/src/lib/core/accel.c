@@ -1,6 +1,7 @@
 #include "accel.h"
 
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
 #include <zephyr/drivers/gpio.h>
@@ -57,9 +58,31 @@ static ssize_t accel_data_read_characteristic(struct bt_conn *conn,
 void broadcast_accel(struct k_work *work_item);
 K_WORK_DELAYABLE_DEFINE(accel_work, broadcast_accel);
 
+static void accel_check_subscribed(struct bt_conn *conn, void *data)
+{
+    bool *has = data;
+    if (bt_gatt_is_subscribed(conn, &accel_service.attrs[1], BT_GATT_CCC_NOTIFY)) {
+        *has = true;
+    }
+}
+
+static bool accel_has_subscriber(void)
+{
+    bool has = false;
+    bt_conn_foreach(BT_CONN_TYPE_LE, accel_check_subscribed, &has);
+    return has;
+}
+
 void broadcast_accel(struct k_work *work_item)
 {
     struct bt_conn *current_connection = NULL; // This will need to be passed in
+
+    // Energy: a 20 Hz I2C fetch + notify only earns its battery cost while a
+    // peer is subscribed. With none, park the loop — the CCC handler re-kicks
+    // it on subscribe, and a dropped link parks it on the next tick.
+    if (!accel_has_subscriber()) {
+        return;
+    }
 
     sensor_sample_fetch_chan(lsm6dsl_dev, SENSOR_CHAN_ACCEL_XYZ);
     sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_X, &mega_sensor.a_x);
@@ -88,8 +111,13 @@ static void accel_ccc_config_changed_handler(const struct bt_gatt_attr *attr, ui
 {
     if (value == BT_GATT_CCC_NOTIFY) {
         LOG_INF("Client subscribed for notifications");
+        // The 20 Hz loop runs only while subscribed — kick it now.
+        k_work_reschedule(&accel_work, K_NO_WAIT);
     } else if (value == 0) {
         LOG_INF("Client unsubscribed from notifications");
+        // The per-tick subscription gate would park the loop anyway; cancel
+        // now so we don't pay one more I2C+radio cycle.
+        k_work_cancel_delayable(&accel_work);
     } else {
         LOG_ERR("Invalid CCC value: %u", value);
     }

@@ -11,7 +11,7 @@ everything else stays upstream.
 |---|---|---|
 | `omi/omi.conf` | `CONFIG_I2C=n` → `CONFIG_I2C=y` | The LSM6DSL sits on `i2c2` (deferred-init in `app.overlay`); upstream disables I2C entirely, which is why `CONFIG_OMI_ENABLE_ACCELEROMETER` had to stay `n`. |
 | `omi/omi.conf` | `CONFIG_OMI_ENABLE_ACCELEROMETER=n` → `y` | Registers the accel BLE service (`32403790-…`, notify char `32403791-…`) carrying `struct sensors` (accel+gyro). |
-| `omi/src/lib/core/accel.c` | `ACCEL_REFRESH_INTERVAL` 1000 → 50 ms | 20 Hz is the floor for gait/posture features on the phone/Room1 side; upstream's 1 Hz is a presence tickle only. |
+| `omi/src/lib/core/accel.c` | `ACCEL_REFRESH_INTERVAL` 1000 → 50 ms; loop scheduled on subscription only | 20 Hz is the floor for gait/posture features on the phone/Room1 side; upstream's 1 Hz is a presence tickle only. The work item starts on CCC subscribe and parks when no peer is subscribed — the fork's 20 Hz stream never actually ran before, and now it doesn't pay for itself while nobody listens. |
 | `omi/src/main.c` | Connected LED: blue → green when capturing | Blue stays for connected-but-muted; green now means capture is live (`capture_mute_should_capture()`). Upstream's "connected" blue told the user nothing — the app mutes by default and only unmutes while a recording is on. |
 
 ## Not changed (relied on as-is)
