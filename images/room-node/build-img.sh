@@ -17,6 +17,16 @@ if [ "$(stat -c%s "$IMG")" -lt 4500000000 ]; then
 fi
 
 LOOP=$(losetup -fP --show "$IMG")
+# docker containers have no udev: losetup -P registers the partitions in
+# sysfs but /dev/loopNpM nodes are never created — mknod them from sysfs.
+for p in 1 2; do
+    node="${LOOP}p${p}"
+    sys="/sys/block/$(basename "$LOOP")/$(basename "$LOOP")p${p}"
+    if [ ! -b "$node" ] && [ -d "$sys" ]; then
+        majmin="$(cat "$sys/dev")"
+        mknod "$node" b "${majmin%%:*}" "${majmin##*:}"
+    fi
+done
 trap 'umount -R /mnt/imgroot 2>/dev/null || true; losetup -d $LOOP 2>/dev/null || true' EXIT
 
 # Grow partition 2 to fill the image, then the ext4 fs
