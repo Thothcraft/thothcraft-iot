@@ -1,0 +1,4 @@
+
+# Zephyr/nRF SDK toolchains + caches
+firmware/necklace/v*/
+__pycache__/
