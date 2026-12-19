@@ -40,6 +40,7 @@ Every surface degrades when the LLM isn't configured — ``chat`` returns
 from __future__ import annotations
 
 import json
+from .gateway import Gateway
 import logging
 import threading
 import time
@@ -72,6 +73,7 @@ class Assistant:
     def __init__(self, ai: Any, memory_path: Path,
                  context_fn: Optional[Callable[[float], List[Dict[str, Any]]]] = None):
         self._ai = ai
+        self.gateway = Gateway()
         self.path = Path(memory_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._context_fn = context_fn or (lambda _s: [])
@@ -194,6 +196,14 @@ class Assistant:
         text = (text or "").strip()
         if not text:
             return {"status": "failed", "error": "empty text"}
+        if self.gateway.configured:
+            try:
+                return self.gateway.chat(text)
+            except Exception:
+                # Submission may already have succeeded. Never replay in another assistant.
+                return {"status": "unavailable", "error": "Edge Brain gateway unavailable"}
+        if not self.gateway.offline_allowed():
+            return {"status": "unavailable", "error": "Configure the shared Thoth gateway"}
         with self._lock:
             mem = self._load()
             st = mem["settings"]
@@ -221,7 +231,7 @@ class Assistant:
                 self._reflect(text, reply)
             except Exception as exc:
                 logger.debug("assistant reflect failed: %s", exc)
-        return {"status": "ok", "text": reply, "model": out.get("model")}
+        return {"status": "ok", "text": reply, "model": out.get("model"), "offline": True}
 
     def _reflect(self, user_text: str, reply: str) -> None:
         """Post-chat memory pass — one small completion producing a JSON

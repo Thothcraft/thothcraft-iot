@@ -45,6 +45,7 @@ ibrt_role_e app_ibrt_if_get_ibrt_role(void);
 #include "btapp.h"
 
 struct app_thoth_wear_env_tag app_thoth_wear_env;
+static uint32_t thoth_session_updated_ms;
 
 /*
  * Helpers
@@ -174,6 +175,11 @@ static void thoth_send_event(const thoth_wear_event_t *ev) {
 }
 
 void app_thoth_wear_status_poll(void) {
+  // Gateway voice-state lease. Never leave the LEDs indicating a dead session.
+  if (app_thoth_wear_env.session != THOTH_SESSION_IDLE &&
+      (uint32_t)(thoth_tick_ms() - thoth_session_updated_ms) > 180000u) {
+    app_thoth_wear_env.session = THOTH_SESSION_IDLE;
+  }
   thoth_wear_status_t st;
   thoth_sample_status(&st);
   // Compare everything except seq/tick.
@@ -242,6 +248,7 @@ static int app_thoth_wear_control_ind_handler(ke_msg_id_t const msgid,
     case THOTH_OP_SESSION_STATE:
       if (param->length >= 2 && param->data[1] <= THOTH_SESSION_SPEAKING) {
         app_thoth_wear_env.session = param->data[1];
+        thoth_session_updated_ms = thoth_tick_ms();
         TRACE(1, "[THOTH_WEAR] session=%d", app_thoth_wear_env.session);
         app_thoth_wear_status_poll();
       }

@@ -69,7 +69,16 @@ class VoiceSession:
         """One turn: wav → transcript → assistant reply → optional TTS audio."""
         self.last_activity = time.time()
         self._set_state("listening")
-        stt = self._ai.stt(wav_bytes, language=language)
+        gateway = self._assistant.gateway
+        try:
+            if gateway.configured:
+                stt = gateway.transcribe(wav_bytes)
+            elif gateway.offline_allowed():
+                stt = self._ai.stt(wav_bytes, language=language)
+            else:
+                stt = {"status": "unavailable", "error": "No shared Thoth gateway"}
+        except Exception:
+            stt = {"status": "unavailable", "error": "Brain transcription unavailable"}
         if stt.get("status") != "ok":
             self._set_state("idle")
             return {"status": stt.get("status", "failed"),
@@ -87,10 +96,14 @@ class VoiceSession:
                     "error": chat.get("error"), "stage": "chat"}
         reply = str(chat.get("text") or "").strip()
         out: Dict[str, Any] = {"status": "ok", "transcript": transcript,
-                               "reply": reply}
+                               "reply": reply, "offline": chat.get("offline", False),
+                               "turn_id": chat.get("turn_id")}
         if speak and reply:
             self._set_state("speaking")
-            tts = self._ai.tts(reply)
+            try:
+                tts = gateway.speak(reply) if gateway.configured else self._ai.tts(reply)
+            except Exception:
+                tts = {"status": "unavailable", "error": "Brain speech unavailable"}
             if tts.get("status") == "ok":
                 out["audio_b64"] = tts.get("audio_b64")
                 out["audio_format"] = tts.get("format", "wav")
