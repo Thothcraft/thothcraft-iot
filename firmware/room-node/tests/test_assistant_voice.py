@@ -35,6 +35,15 @@ class FakeAI:
         return {"status": "ok", "format": "wav", "audio_b64": self.tts_audio}
 
 
+@pytest.fixture(autouse=True)
+def offline_assistant_test_mode(monkeypatch):
+    # These tests exercise the explicitly opted-in offline fallback only.
+    # Shared gateway mode has its own tests in test_thoth_gateway.py.
+    monkeypatch.delenv("THOTH_GATEWAY_URL", raising=False)
+    monkeypatch.delenv("THOTH_GATEWAY_TOKEN", raising=False)
+    monkeypatch.setenv("THOTH_ALLOW_OFFLINE_ASSISTANT", "1")
+
+
 # -- assistant ------------------------------------------------------------------
 
 def test_assistant_chat_updates_history(tmp_path):
@@ -154,7 +163,12 @@ def store(tmp_path):
                      lambda: {"tasks": {}}, ai=FakeAI())
 
 
-def test_task_chat_local_writes_jsonl(store, tmp_path):
+def test_task_chat_local_writes_jsonl(store, tmp_path, monkeypatch):
+    # A Codex executable on PATH must not override a task's saved route.
+    monkeypatch.setattr(store, "_codex_bin", lambda: "/unused-codex")
+    def unexpected_codex(*args):
+        pytest.fail("saved local route was ignored")
+    monkeypatch.setattr(store, "_chat_codex", unexpected_codex)
     m = store.create("report", "Summarize data", route="local")
     out = store.chat(m["id"], "write inputs/notes.md summarizing x")
     assert out["status"] == "ok"
@@ -171,6 +185,14 @@ def test_task_chat_extracts_fenced_files(store):
     out = store.chat(m["id"], "create a note")
     assert out["status"] == "ok"
     assert store.read_file(m["id"], "inputs/notes.txt") == b"hello world\n"
+
+
+def test_task_chat_explicit_auto_overrides_saved_route(store, monkeypatch):
+    m = store.create("report", "Summarize data", route="local")
+    monkeypatch.setattr(store, "_codex_bin", lambda: "/unused-codex")
+    monkeypatch.setattr(store, "_chat_codex", lambda *args: {"status": "ok", "text": "codex"})
+    out = store.chat(m["id"], "use automatic route", route="auto")
+    assert out["text"] == "codex"
 
 
 def test_task_chat_unknown(store):
