@@ -51,6 +51,24 @@ class NmcliWifiManager:
     def available() -> bool:
         return shutil.which("nmcli") is not None
 
+    def ensure_radio(self) -> None:
+        """Unblock the Wi-Fi PHY. The stock image ships
+        ``options rfkill default_state=0`` — every radio starts
+        soft-blocked, so joins and autoconnect silently fail until
+        something clears it. ``nmcli radio wifi on`` goes through the
+        polkit grant (service user, netdev group) and NM clears the
+        rfkill soft block; the direct ``rfkill`` call is a best-effort
+        fallback when the daemon runs unprivileged."""
+        try:
+            self._run("radio", "wifi", "on")
+        except Exception as exc:
+            logger.debug("nmcli radio wifi on failed: %s", exc)
+        try:
+            subprocess.run(["rfkill", "unblock", "all"],
+                           capture_output=True, timeout=10)
+        except Exception as exc:
+            logger.debug("rfkill unblock failed: %s", exc)
+
     def _run(self, *args: str, timeout: float = 15.0) -> str:
         out = subprocess.run(
             ["nmcli", *args], capture_output=True, text=True,
@@ -121,6 +139,7 @@ class NmcliWifiManager:
     def connect(self, ssid: str, psk: str, *,
                 hidden: bool = False) -> WifiStatus:
         """Create/activate a WPA-PSK connection for ``ssid``."""
+        self.ensure_radio()
         name = f"thoth-{ssid_hash(ssid)}"
         try:
             self._run("connection", "delete", name)

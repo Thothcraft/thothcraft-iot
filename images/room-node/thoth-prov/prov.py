@@ -77,6 +77,9 @@ def join_wifi(ssid, psk, hidden=False):
         print(f"join_wifi {ssid!r}: DRY-RUN success", flush=True)
         time.sleep(2)
         return True, ""
+    # rfkill default_state=0 leaves the PHY soft-blocked on this image —
+    # clear it directly (the shim runs root) before asking NM to join.
+    subprocess.run(["rfkill", "unblock", "all"], capture_output=True)
     nmcli("radio", "wifi", "on")
     nmcli("dev", "wifi", "rescan")
     nmcli("con", "delete", "thoth-wifi")

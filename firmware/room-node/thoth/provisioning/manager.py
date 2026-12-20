@@ -182,6 +182,13 @@ class ProvisionManager:
         if not self.enabled:
             self._set_state("disabled")
             return self
+        # The image's rfkill default_state=0 leaves wlan0 soft-blocked at
+        # every boot — clear it so stored profiles can autoconnect, not
+        # only during an explicit provision call.
+        try:
+            self.wifi.ensure_radio()
+        except Exception:
+            pass
         self._install_gatt_handlers()
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop,

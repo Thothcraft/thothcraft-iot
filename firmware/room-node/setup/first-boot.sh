@@ -257,10 +257,29 @@ WantedBy=multi-user.target
 Alias=thoth-web.service
 EOF
 
+# Stock Ubuntu-RPi ships options rfkill default_state=0 — every radio
+# starts soft-blocked. NM only associates configured networks anyway, so
+# unblocking at boot is safe and required for stored-profile autoconnect
+# (BLE provisioning happens before NM finishes waking up otherwise).
+cat > /etc/systemd/system/thoth-rfkill.service <<EOF
+[Unit]
+Description=Thoth — unblock radios (rfkill)
+Before=NetworkManager.service thoth.service
+After=systemd-rfkill.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/rfkill unblock all
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 systemctl disable --now thoth-firstboot.service 2>/dev/null || true
 rm -f /etc/systemd/system/thoth-firstboot.service
 systemctl daemon-reload
-systemctl enable avahi-daemon ssh thoth.service bluetooth
+systemctl enable avahi-daemon ssh thoth.service bluetooth thoth-rfkill.service
 systemctl restart avahi-daemon ssh bluetooth thoth.service
 
 # Friendly per-device hostname: thoth-<name>.local where <name> is a random
