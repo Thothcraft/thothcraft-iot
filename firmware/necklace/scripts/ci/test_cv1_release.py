@@ -633,7 +633,13 @@ class ReleaseTests(unittest.TestCase):
         )
         self.assertIn('rollout_percent:1\nblocked:false', body.read_text())
         # Exercise the actual backend parser without importing service clients.
-        source = Path(__file__).resolve().parents[4] / 'backend/utils/github_releases.py'
+        # The firmware is now in thothcraft-iot; the deployed backend parser
+        # remains in thothcraft-apps. CI checks out that repository separately.
+        apps_root = Path(os.environ.get(
+            'THOTHCRAFT_APPS_ROOT',
+            str(Path(__file__).resolve().parents[5] / 'thothcraft-apps'),
+        ))
+        source = apps_root / 'backend/utils/github_releases.py'
         node = next(
             n
             for n in ast.parse(source.read_text()).body

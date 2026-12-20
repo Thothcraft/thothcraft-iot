@@ -24,3 +24,39 @@ jobs:
           PyJWT flask flask-cors flask-socketio scikit-learn python-dotenv
       - run: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1
       - run: pytest -q tests --timeout=60
+  necklace-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: firmware/necklace } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Thothcraft/thothcraft-apps
+          ref: main
+          path: .apps-contract
+          sparse-checkout: backend/utils
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install PyYAML
+      - name: Battery SOC
+        run: bash omi/tests/battery/run.sh
+      - name: Device name
+        run: python3 omi/tests/test_device_name.py
+      - name: OTA slot geometry
+        run: python3 omi/tests/check_ota_slot_geometry.py
+      - name: Capture mute durability
+        run: bash omi/tests/run_capture_mute_test.sh
+      - name: Power control
+        run: bash omi/tests/run_power_control_test.sh
+      - name: SD ring custody
+        run: make -C omi/tests run
+      - name: Bootloader region
+        run: python3 scripts/ci/test_cv1_bootloader.py
+      - name: Tested release contract
+        env:
+          THOTHCRAFT_APPS_ROOT: ${{ github.workspace }}/.apps-contract
+        run: python3 scripts/ci/test_cv1_release.py
+      - name: Safe mode host and simulations
+        run: make -C tests test
