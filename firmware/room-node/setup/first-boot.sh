@@ -156,9 +156,10 @@ else
     # torch is the heaviest dependency (~90 MB ARM wheel) and only needed for
     # TorchScript model inference. Skip it on constrained devices with
     # THOTH_NO_TORCH=1 — models then report "PyTorch required" instead of running.
+    # Keep the TorchScript trace/load API used by model_runtime.
     if [ "${THOTH_NO_TORCH:-0}" != "1" ]; then
         "$VENV_DIR/bin/python" -m pip install -q \
-            torch --extra-index-url https://download.pytorch.org/whl/cpu
+            "torch>=2.0,<2.10" --extra-index-url https://download.pytorch.org/whl/cpu
     fi
 fi
 "$VENV_DIR/bin/python" -c 'import thoth, whispy, bleak, gpiozero, serial, spidev'
