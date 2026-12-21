@@ -144,7 +144,7 @@ fi
 # Hardware/runtime deps the daemon's optional drivers need at runtime.
 "$VENV_DIR/bin/python" -m pip install -q \
     requests 'PyJWT>=2.8.0' numpy spidev gpiozero pyserial pexpect \
-    bleak dbus-next joblib 'scikit-learn>=1.9.1'
+    bleak dbus-next joblib 'scikit-learn==1.9.1'  # pinned: bundled presence_rf_radar.joblib was pickled on 1.9.1 — 1.10 breaks the Cython tree ABI
 
 if [ "$THOTH_PROFILE" = "lite" ]; then
     # Lite (Pi 3 / 1 GB): skip the heavy scientific + inference wheels. They are
