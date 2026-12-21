@@ -316,7 +316,7 @@ class TaskStore:
         return ", ".join(files[:80]) or "(empty task folder)"
 
     def chat(self, task_id: str, text: str,
-             route: str = "auto") -> Dict[str, Any]:
+             route: Optional[str] = None) -> Dict[str, Any]:
         """Shell-like turn inside the task folder — the user message is
         recorded, then codex (or the local LLM) acts in the task dir and
         its reply is recorded. Files created by codex appear under

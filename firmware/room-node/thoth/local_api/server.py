@@ -1044,7 +1044,7 @@ class _Handler(BaseHTTPRequestHandler):
                     if not isinstance(text, str) or not text.strip():
                         return self._json(400, {"error": "text required"})
                     out = d.tasks.chat(task_id, text.strip(),
-                                       route=str(body.get("route") or "auto"))
+                                       route=str(body["route"]) if body.get("route") else None)
                     return self._json(
                         200 if out.get("status") == "ok" else 202, out)
                 if op == "inputs":
