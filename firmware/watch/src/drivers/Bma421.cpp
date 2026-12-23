@@ -44,9 +44,11 @@ Bma421::Bma421(TwiMaster& twiMaster, uint8_t twiAddress) : twiMaster {twiMaster}
 
 void Bma421::Init() {
   isOk = false;
+  // The reset command can be accepted by the chip even when the TWIM
+  // STOP transaction times out. Probe the chip after bus recovery rather
+  // than permanently disabling motion solely on the reset result.
   if (not isResetOk) {
-    NRF_LOG_WARNING("BMA4 reset incomplete");
-    return;
+    NRF_LOG_WARNING("BMA4 reset not acknowledged; probing sensor");
   }
 
   auto ret = bma423_init(&bma);
@@ -166,9 +168,10 @@ void Bma421::SoftReset() {
   isOk = false;
   isResetOk = false;
   auto ret = bma4_soft_reset(&bma);
+  // Allow the reset to settle even when its final I2C transaction failed.
+  nrf_delay_ms(2);
   if (ret == BMA4_OK) {
     isResetOk = true;
-    nrf_delay_ms(2);
   } else {
     NRF_LOG_WARNING("BMA4 soft reset failed: %d", ret);
   }
