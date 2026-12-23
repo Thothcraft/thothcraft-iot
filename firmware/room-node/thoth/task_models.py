@@ -284,13 +284,81 @@ class TaskModelHub:
         tmp.write_text(json.dumps(data))
         tmp.replace(path)
 
+    @staticmethod
+    def _joblib_load(path):
+        """joblib.load, tolerating bundles pickled before sklearn 1.10.
+
+        sklearn 1.10 added a 4th ``Tree.__cinit__`` arg (``n_categories``),
+        ``left_cat_bitset``/``split_kind`` node fields, and the
+        ``is_categorical_`` fitted attribute. A <=1.9 bundle therefore needs
+        the constructor shimmed to non-categorical defaults, the node array
+        upgraded during BUILD, and the new attribute filled on estimators.
+        """
+        import joblib
+        try:
+            return joblib.load(path)
+        except TypeError as exc:
+            if "__cinit__() takes exactly" not in str(exc):
+                raise
+        import pickle
+
+        import joblib.numpy_pickle as np_pickle
+        import numpy as np
+        from sklearn.tree import _tree
+
+        node_dtype = np.dtype([
+            ("left_child", np.intp), ("right_child", np.intp), ("feature", np.intp),
+            ("threshold", np.float64), ("left_cat_bitset", (np.uint32, 8)),
+            ("impurity", np.float64), ("n_node_samples", np.intp),
+            ("weighted_n_node_samples", np.float64), ("missing_go_to_left", np.uint8),
+            ("split_kind", np.int8),
+        ], align=True)
+
+        def tree_legacy(n_features, n_classes, n_outputs):
+            return _tree.Tree(
+                n_features, n_classes, n_outputs,
+                np.full(n_features, -1, dtype=np.intp))
+
+        def build(self):
+            if len(self.stack) >= 2:
+                inst, state = self.stack[-2], self.stack[-1]
+                if isinstance(inst, _tree.Tree) and isinstance(state, dict) \
+                        and "nodes" in state:
+                    nodes = state["nodes"]
+                    if "left_cat_bitset" not in (nodes.dtype.names or ()):
+                        upgraded = np.zeros(nodes.shape, dtype=node_dtype)
+                        for field in nodes.dtype.names:
+                            upgraded[field] = nodes[field]
+                        upgraded["split_kind"] = np.where(
+                            nodes["left_child"] < 0, np.int8(-1), np.int8(0))
+                        state["nodes"] = upgraded
+            np_pickle.NumpyUnpickler.load_build(self)
+
+        class _CompatUnpickler(np_pickle.NumpyUnpickler):
+            def find_class(self, module, name):
+                if module == "sklearn.tree._tree" and name == "Tree":
+                    return tree_legacy
+                return super().find_class(module, name)
+
+        _CompatUnpickler.dispatch = np_pickle.NumpyUnpickler.dispatch.copy()
+        _CompatUnpickler.dispatch[pickle.BUILD[0]] = build
+
+        with open(path, "rb") as f:
+            obj = _CompatUnpickler(str(path), f, ensure_native_byte_order=True).load()
+        model = obj.get("model") if isinstance(obj, dict) else obj
+        for est in getattr(model, "estimators_", ()):
+            if not hasattr(est, "is_categorical_"):
+                est.is_categorical_ = None
+        if model is not None and not hasattr(model, "is_categorical_"):
+            model.is_categorical_ = None
+        return obj
+
     def _load_model(self, name: str):
         path = self.state_dir / f"{name}.joblib"
         if not path.exists():
             return None
         try:
-            import joblib
-            return joblib.load(path)
+            return self._joblib_load(path)
         except Exception as exc:
             logger.warning("task model %s unreadable: %s", name, exc)
             return None
@@ -300,8 +368,7 @@ class TaskModelHub:
         if not src.exists():
             return None
         try:
-            import joblib
-            obj = joblib.load(src)
+            obj = self._joblib_load(src)
             self._save_model("presence_rf_radar", obj)
             return obj
         except Exception as exc:

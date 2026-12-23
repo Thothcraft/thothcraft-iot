@@ -258,7 +258,7 @@ class BluetoothSubsystem:
                 dev["rssi_ema"] += 0.35 * (adv.rssi - dev["rssi_ema"])
                 dev["last_seen"] = now
                 dev["address"] = adv.address
-                if adv.name and not dev.get("name"):
+                if adv.name and (not dev.get("name") or adv.name == "TC-App-Relay"):
                     dev["name"] = adv.name
                 if not dev["seen"]:
                     dev["seen"] = True

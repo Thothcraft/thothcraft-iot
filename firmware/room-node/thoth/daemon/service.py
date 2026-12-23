@@ -99,6 +99,7 @@ class ThothDaemon:
         self.metadata = MetadataManager()
         self.room = RoomManager(on_change=self._room_changed)
         self._compute_link: Dict[str, Any] = _compute_link_load()
+        self._app_relays = {}
         self._brain_sessions: Dict[str, Dict[str, Any]] = {}
         self.window_seconds = window_seconds
         self.tick_hz = tick_hz
@@ -119,6 +120,7 @@ class ThothDaemon:
         # model_id → last emitted label — prediction events are
         # edge-triggered (label changes only, not every tick)
         self._last_pred_labels: Dict[str, str] = {}
+        self._last_pred_emit: Dict[str, float] = {}
         self._cap_subs: Dict[str, Dict[str, Any]] = {}
         # observation/v1 uplink path — durable bounded outbox + a small
         # local ring so the dashboard/API can introspect recent envelopes
@@ -644,10 +646,25 @@ class ThothDaemon:
         if ble is None:
             return
         try:
-            for d in ble.seen_now():
+            now = time.monotonic()
+            peers = ble.seen_now()
+            for addr, state in list(self._app_relays.items()):
+                if state["up"] and now - state["last"] >= 2:
+                    state["last"] = now
+                    ble.central_write(addr, "a0630106-01c4-4d1e-9b2f-0011778899aa", b"\x01")
+                elif not state["up"] and not any(p.get("address")==addr for p in peers):
+                    ble.central_disconnect(addr)
+                    del self._app_relays[addr]
+            for d in peers:
                 name = (d.get("name") or "").lower()
                 addr = d.get("address")
                 if not addr or ":" not in addr:
+                    continue
+                if name == "tc-app-relay":
+                    if addr not in self._app_relays and len(self._app_relays) < 4:
+                        state = {"up": False, "last": 0.0}
+                        if ble.central_connect(addr, on_state=lambda a, up, s=state: s.update(up=up)):
+                            self._app_relays[addr] = state
                     continue
                 if not any(k in name for k in self._BRAIN_NAME_KEYS):
                     continue
@@ -1379,6 +1396,8 @@ class ThothDaemon:
                                 config={}), p)
         return preds
 
+    _PRED_HEARTBEAT_S = 60.0
+
     _TASK_OBS_SCHEMAS = {
         "presence": "zone.presence.v1",
         "zone": "zone.zone.v1",
@@ -1396,18 +1415,24 @@ class ThothDaemon:
         except Exception as exc:
             logger.warning("task models failed: %s", exc)
             return
+        now = time.time()
         for p in preds:
             self.predictions.append(p)
             key = f"task:{p.get('task')}"
             label = p.get("label")
-            if self._last_pred_labels.get(key) == label:
+            changed = self._last_pred_labels.get(key) != label
+            # Steady labels still re-emit once a minute so timelines show a
+            # continuous occupied/empty lane, not one dot per transition.
+            if not changed and now - self._last_pred_emit.get(key, 0.0) < self._PRED_HEARTBEAT_S:
                 continue
+            self._last_pred_emit[key] = now
             previous = self._last_pred_labels.get(key)
             self._last_pred_labels[key] = label
-            try:
-                self.events.publish("prediction", p)
-            except Exception:
-                pass
+            if changed:
+                try:
+                    self.events.publish("prediction", p)
+                except Exception:
+                    pass
             try:
                 self.emit_observation(Observation(
                     schema=self._TASK_OBS_SCHEMAS.get(
@@ -1418,8 +1443,9 @@ class ThothDaemon:
                     value=p).validate())
             except Exception:
                 pass
-            self.emit_event("prediction", {
-                **p, "model_id": key, "previous_label": previous})
+            if changed:
+                self.emit_event("prediction", {
+                    **p, "model_id": key, "previous_label": previous})
 
     def _task_model_observation(self, item: Dict[str, Any]) -> None:
         """Feed IMU windows into the activity/posture models."""

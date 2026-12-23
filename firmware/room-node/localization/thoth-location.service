@@ -1,0 +1,23 @@
+[Unit]
+Description=Thoth Room1 localization
+After=local-fs.target
+Before=thoth.service
+
+[Service]
+User=gad
+Group=gad
+RuntimeDirectory=thoth-location
+RuntimeDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/thoth-location
+Environment=PYTHONPATH=/opt/thoth-location/deps
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+ExecStart=/home/gad/thoth/.venv/bin/python -B /opt/thoth-location/location.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+MemoryMax=256M
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target
