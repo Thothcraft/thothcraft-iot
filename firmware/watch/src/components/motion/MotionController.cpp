@@ -53,10 +53,11 @@ void MotionController::Update(int16_t x, int16_t y, int16_t z, uint32_t nbSteps)
   // subscriber gets every tick — constant IMU stream even when the
   // watch is still / display asleep.
   if (service != nullptr &&
-      (xHistory[0] != x || yHistory[0] != y || zHistory[0] != z || service->StampedNotificationsEnabled())) {
+      (!validSample || xHistory[0] != x || yHistory[0] != y || zHistory[0] != z || service->StampedNotificationsEnabled())) {
     service->OnNewMotionValues(x, y, z);
   }
 
+  validSample = true;
   lastTime = time;
   time = xTaskGetTickCount();
 
@@ -71,7 +72,7 @@ void MotionController::Update(int16_t x, int16_t y, int16_t z, uint32_t nbSteps)
   // Currently polling at 10Hz, if this ever goes faster scalar and EMA might need adjusting
   int32_t speed = std::abs(zHistory[0] - zHistory[histSize - 1] + ((yHistory[0] - yHistory[histSize - 1]) / 2) +
                            ((xHistory[0] - xHistory[histSize - 1]) / 4)) *
-                  100 / (time - lastTime);
+                  100 / ((time == lastTime) ? 1 : (time - lastTime));
   // integer version of (.2 * speed) + ((1 - .2) * accumulatedSpeed);
   accumulatedSpeed = speed / 5 + accumulatedSpeed * 4 / 5;
 

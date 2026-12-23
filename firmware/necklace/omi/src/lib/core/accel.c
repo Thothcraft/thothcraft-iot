@@ -12,7 +12,6 @@
 LOG_MODULE_REGISTER(accel, CONFIG_LOG_DEFAULT_LEVEL);
 
 // Accelerometer data
-static struct sensors mega_sensor;
 static struct device *lsm6dsl_dev;
 
 // Arbitrary uuid, feel free to change
@@ -84,20 +83,18 @@ void broadcast_accel(struct k_work *work_item)
         return;
     }
 
-    sensor_sample_fetch_chan(lsm6dsl_dev, SENSOR_CHAN_ACCEL_XYZ);
-    sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_X, &mega_sensor.a_x);
-    sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_Y, &mega_sensor.a_y);
-    sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_Z, &mega_sensor.a_z);
-
-    sensor_sample_fetch_chan(lsm6dsl_dev, SENSOR_CHAN_GYRO_XYZ);
-    sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_GYRO_X, &mega_sensor.g_x);
-    sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_GYRO_Y, &mega_sensor.g_y);
-    sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_GYRO_Z, &mega_sensor.g_z);
-
-    // Only time mega sensor is changed is through here (hopefully), so no chance of race condition
-    int err = bt_gatt_notify(current_connection, &accel_service.attrs[1], &mega_sensor, sizeof(mega_sensor));
+    struct sensors sample = {0};
+    int err = sensor_sample_fetch(lsm6dsl_dev);
+    if (!err) err = sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_X, &sample.a_x);
+    if (!err) err = sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_Y, &sample.a_y);
+    if (!err) err = sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_ACCEL_Z, &sample.a_z);
+    if (!err) err = sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_GYRO_X, &sample.g_x);
+    if (!err) err = sensor_channel_get(lsm6dsl_dev, SENSOR_CHAN_GYRO_Y, &sample.g_y);
+    if (!err) {
+        err = bt_gatt_notify(current_connection, &accel_service.attrs[1], &sample, sizeof(sample));
+    }
     if (err) {
-        LOG_ERR("Error updating Accelerometer data");
+        LOG_ERR("Accelerometer read/notify failed: %d", err);
     }
     k_work_reschedule(&accel_work, K_MSEC(ACCEL_REFRESH_INTERVAL));
 }
@@ -136,7 +133,7 @@ int accel_start(void)
         LOG_ERR("LSM6DSL: not ready");
         return 0;
     }
-    odr_attr.val1 = 10;
+    odr_attr.val1 = 26; // LSM6DSL supported ODR above the 20 Hz notify rate
     odr_attr.val2 = 0;
 
     if (gpio_is_ready_dt(&accel_gpio_pin)) {

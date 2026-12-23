@@ -22,6 +22,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "nvs.h"
 
 #include "lwip/sockets.h"
@@ -36,11 +37,10 @@ static const char *TAG = "net_sink";
 typedef struct {
     int fd;
     QueueHandle_t q;          /* heap-allocated line copies */
-    TaskHandle_t task;
 } sink_client_t;
 
 static sink_client_t s_clients[SINK_MAX_CLIENTS];
-static portMUX_TYPE s_fd_lock = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_fd_lock;
 static bool s_enabled = true;
 static uint32_t s_sink_lines, s_sink_errs;
 
@@ -66,11 +66,12 @@ static void sink_nvs_put(const char *key, const char *val)
 
 int net_sink_clients(void)
 {
-    taskENTER_CRITICAL(&s_fd_lock);
+    if (!s_fd_lock) return 0;
+    xSemaphoreTake(s_fd_lock, portMAX_DELAY);
     int n = 0;
     for (int i = 0; i < SINK_MAX_CLIENTS; i++)
         if (s_clients[i].fd >= 0) n++;
-    taskEXIT_CRITICAL(&s_fd_lock);
+    xSemaphoreGive(s_fd_lock);
     return n;
 }
 
@@ -79,37 +80,42 @@ int net_sink_clients(void)
 void net_sink_write(const char *line, int len)
 {
     if (!line || len <= 0 || len > SINK_LINE_MAX) return;
-    int fds[SINK_MAX_CLIENTS];
-    QueueHandle_t qs[SINK_MAX_CLIENTS];
-    taskENTER_CRITICAL(&s_fd_lock);
-    for (int i = 0; i < SINK_MAX_CLIENTS; i++) {
-        fds[i] = s_clients[i].fd;
-        qs[i] = s_clients[i].q;
+    if (!s_fd_lock) return;
+    /* A producer must hold the table lock until xQueueSend completes.
+     * Never block the serial funnel on a stalled client or lock owner. */
+    if (xSemaphoreTake(s_fd_lock, 0) != pdTRUE) {
+        s_sink_errs++;
+        return;
     }
-    taskEXIT_CRITICAL(&s_fd_lock);
     for (int i = 0; i < SINK_MAX_CLIENTS; i++) {
-        if (fds[i] < 0 || !qs[i]) continue;
+        QueueHandle_t q = s_clients[i].q;
+        if (s_clients[i].fd < 0 || !q) continue;
         char *copy = malloc(len + 1);
         if (!copy) { s_sink_errs++; continue; }
         memcpy(copy, line, len);
         copy[len] = '\0';
-        if (xQueueSend(qs[i], &copy, 0) != pdTRUE) {
-            free(copy);                 /* client behind — drop line */
+        if (xQueueSend(q, &copy, 0) != pdTRUE) {
+            free(copy);
             s_sink_errs++;
         }
     }
+    xSemaphoreGive(s_fd_lock);
 }
 
+/* Detach both resources atomically; the writer exclusively owns the old
+ * queue and fd after this, even if accept immediately reuses the slot. */
 static void sink_client_done(sink_client_t *cl)
 {
-    taskENTER_CRITICAL(&s_fd_lock);
-    for (int i = 0; i < SINK_MAX_CLIENTS; i++) {
-        if (&s_clients[i] == cl && s_clients[i].fd >= 0) {
-            s_clients[i].fd = -1;
-            break;
-        }
-    }
-    taskEXIT_CRITICAL(&s_fd_lock);
+    xSemaphoreTake(s_fd_lock, portMAX_DELAY);
+    int fd = cl->fd;
+    QueueHandle_t q = cl->q;
+    cl->fd = -1;
+    cl->q = NULL;
+    xSemaphoreGive(s_fd_lock);
+    if (fd >= 0) { shutdown(fd, SHUT_RDWR); close(fd); }
+    char *drain;
+    while (xQueueReceive(q, &drain, 0) == pdTRUE) free(drain);
+    vQueueDelete(q);
 }
 
 static void sink_writer_task(void *arg)
@@ -138,14 +144,7 @@ static void sink_writer_task(void *arg)
         if (off < len) break;           /* peer gone */
         s_sink_lines++;
     }
-    int fd = cl->fd;
     sink_client_done(cl);
-    if (fd >= 0) { shutdown(fd, SHUT_RDWR); close(fd); }
-    char *drain;
-    while (xQueueReceive(cl->q, &drain, 0) == pdTRUE) free(drain);
-    vQueueDelete(cl->q);
-    cl->q = NULL;
-    cl->task = NULL;
     vTaskDelete(NULL);
 }
 
@@ -189,14 +188,14 @@ static void sink_accept_task(void *arg)
         QueueHandle_t q = xQueueCreate(SINK_QLEN, sizeof(char *));
         int slot = -1;
         if (q) {
-            taskENTER_CRITICAL(&s_fd_lock);
+            xSemaphoreTake(s_fd_lock, portMAX_DELAY);
             for (int i = 0; i < SINK_MAX_CLIENTS; i++)
                 if (s_clients[i].fd < 0) { slot = i; break; }
             if (slot >= 0) {
                 s_clients[slot].fd = c;
                 s_clients[slot].q = q;
             }
-            taskEXIT_CRITICAL(&s_fd_lock);
+            xSemaphoreGive(s_fd_lock);
         }
         if (slot < 0) {
             ESP_LOGW(TAG, "sink full — dropping client");
@@ -206,12 +205,9 @@ static void sink_accept_task(void *arg)
         }
         if (xTaskCreate(sink_writer_task, "sink_wr", 3072,
                         &s_clients[slot], 4,
-                        &s_clients[slot].task) != pdPASS) {
+                        NULL) != pdPASS) {
             ESP_LOGE(TAG, "writer task failed");
             sink_client_done(&s_clients[slot]);
-            vQueueDelete(q);
-            s_clients[slot].q = NULL;
-            close(c);
             continue;
         }
         ESP_LOGI(TAG, "sink client fd=%d", c);
@@ -248,8 +244,13 @@ void net_sink_start(void)
 {
     static bool started;
     if (started) return;
-    started = true;
     for (int i = 0; i < SINK_MAX_CLIENTS; i++) s_clients[i].fd = -1;
+    s_fd_lock = xSemaphoreCreateMutex();
+    if (!s_fd_lock) {
+        ESP_LOGE(TAG, "client table mutex allocation failed");
+        return;
+    }
+    started = true;
     char on[4] = {0};
     if (sink_nvs_str("sink_on", on, sizeof(on)))
         s_enabled = (on[0] != '0');
