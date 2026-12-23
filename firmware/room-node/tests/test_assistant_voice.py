@@ -207,7 +207,9 @@ def test_sensing_snapshot_zones(tmp_path):
     snap = hub.sensing_snapshot()
     assert set(snap["zones"]) == {"L_NEAR", "M_NEAR", "R_NEAR",
                                 "L_FAR", "M_FAR", "R_FAR"}
-    assert all(z["occupied"] is False for z in snap["zones"].values())
+    assert snap["frames"] == 0
+    assert all(z["occupied"] is None for z in snap["zones"].values())
+    assert all(z["snr_db"] is None for z in snap["zones"].values())
     assert snap["r_th_m"] > 0
 
 

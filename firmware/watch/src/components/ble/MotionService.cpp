@@ -76,6 +76,10 @@ int MotionService::OnStepCountRequested(uint16_t attributeHandle, ble_gatt_acces
     int res = os_mbuf_append(context->om, &buffer, sizeof(buffer));
     return (res == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
   }
+  if ((attributeHandle == motionValuesHandle || attributeHandle == motionStampedHandle) &&
+      !motionController.HasValidSample()) {
+    return BLE_ATT_ERR_UNLIKELY;
+  }
   if (attributeHandle == motionValuesHandle) {
     int16_t buffer[3] = {motionController.X(), motionController.Y(), motionController.Z()};
 

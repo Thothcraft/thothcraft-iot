@@ -14,6 +14,8 @@ namespace Pinetime {
         int16_t x;
         int16_t y;
         int16_t z;
+        bool valid = false;
+        bool stepsValid = false;
       };
 
       Bma421(TwiMaster& twiMaster, uint8_t twiAddress);
@@ -43,6 +45,7 @@ namespace Pinetime {
       struct bma4_dev bma;
       struct bma4_accel_config accel_conf; // Store the device configuration for later reference.
       bool isOk = false;
+      uint8_t readFailures = 0;
       bool isResetOk = false;
       DeviceTypes deviceType = DeviceTypes::Unknown;
     };

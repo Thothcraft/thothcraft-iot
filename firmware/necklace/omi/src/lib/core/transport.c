@@ -2030,7 +2030,7 @@ int transport_start()
     //  Enable accelerometer
 #ifdef CONFIG_OMI_ENABLE_ACCELEROMETER
     err = accel_start();
-    if (!err) {
+    if (err != 1) {
         LOG_INF("Accelerometer failed to activate\n");
     } else {
         LOG_INF("Accelerometer initialized");

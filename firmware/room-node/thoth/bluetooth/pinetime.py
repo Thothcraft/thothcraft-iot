@@ -83,14 +83,15 @@ class ImuWindowBuffer:
         if n == 0 or self.first_ts is None or self.last_ts is None:
             return None
         span = max(self.last_ts - self.first_ts, 1e-3)
+        count = min(n, MAX_SAMPLES)
+        indices = ([round(i * (n - 1) / (count - 1)) for i in range(count)]
+                   if count > 1 else [0])
         value = {
-            "rate_hz": round(n / span, 1),
-            "samples": n,
-            "axes": {
-                "x": self.xs[:MAX_SAMPLES],
-                "y": self.ys[:MAX_SAMPLES],
-                "z": self.zs[:MAX_SAMPLES],
-            },
+            "rate_hz": round((count - 1) / span, 1),
+            "samples": count,
+            "raw_samples": n,
+            "axes": {axis: [values[i] for i in indices]
+                     for axis, values in zip("xyz", (self.xs, self.ys, self.zs))},
         }
         if self.first_tick_ms is not None:
             value["tick_ms"] = [self.first_tick_ms, self.last_tick_ms]
@@ -187,6 +188,7 @@ class PinetimeLink:
         return ok
 
     def detach(self) -> None:
+        self._on_state(self.address, False)
         self._attached = False
         self._ble.central_disconnect(self.address)
 
@@ -196,6 +198,10 @@ class PinetimeLink:
 
     def _on_state(self, address: str, up: bool) -> None:
         self._up = up
+        if not up:
+            self._stamped_seen = False
+            self._last_stamped_seq = None
+            self._buf = ImuWindowBuffer()
         if up:
             logger.info("watch link up: %s", self.subject)
             # Enable the duty-cycled neighbor scan — its results flow
@@ -210,8 +216,15 @@ class PinetimeLink:
         if parsed is None:
             return
         x, y, z, tick_ms, seq = parsed
+        if x == y == z == 0:
+            return
+        if not self._stamped_seen:
+            # A legacy sample can arrive first; never mix both streams.
+            self._buf = ImuWindowBuffer()
         self._stamped_seen = True
         if self._last_stamped_seq is not None:
+            if seq == self._last_stamped_seq:
+                return
             gap = (seq - self._last_stamped_seq - 1) & 0xFF
             # A gap larger than half the counter space is a wrap-order
             # artifact, not real drops.
@@ -233,6 +246,8 @@ class PinetimeLink:
     def _add_sample(self, x: float, y: float, z: float,
                     tick_ms: Optional[int] = None) -> None:
         """Notification ingest — runs on the BLE loop thread."""
+        if x == y == z == 0:
+            return
         now = time.time()
         self._buf.add(x, y, z, ts=now, tick_ms=tick_ms)
         if not self._buf.ready(now):

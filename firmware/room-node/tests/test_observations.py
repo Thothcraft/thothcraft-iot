@@ -94,8 +94,12 @@ def test_spool_overflow_drops_oldest_and_marks(tmp_path):
     assert pending[0]["schema"] == "observation.dropped.v1"
     assert pending[0]["value"]["dropped"] == 2
     assert [p["sequence"] for p in pending[1:]] == [2, 3, 4]
-    # Marker is emitted once — next pending() has no marker.
-    assert spool.pending()[0]["schema"] == "ble.rssi.v1"
+    # An unacknowledged marker retains its ID even after restart.
+    assert spool.pending()[0] == pending[0]
+    restarted = ObservationSpool(tmp_path, mem_max=3)
+    assert restarted.pending()[0] == pending[0]
+    assert restarted.ack([pending[0]["observation_id"]]) == 1
+    assert restarted.pending()[0]["schema"] == "ble.rssi.v1"
 
 
 def test_spool_requeue_front(tmp_path):

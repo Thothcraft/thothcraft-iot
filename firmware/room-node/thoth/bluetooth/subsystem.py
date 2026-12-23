@@ -559,16 +559,24 @@ class BluetoothSubsystem:
             try:
                 handle = await self._backend.connect(session.address)
                 session.handle = handle
+                subscribed = set()
                 for char_uuid, cb in session.subscriptions.items():
                     try:
                         await self._backend.subscribe(handle, char_uuid,
                                                       cb)
+                        subscribed.add(char_uuid.lower())
                     except Exception as exc:
                         # Missing char (stock firmware lacks the fork
                         # 00030003/0004 chars) — skip it, don't drop the
                         # whole link into a reconnect loop.
                         logger.debug("ble subscribe %s skipped: %s",
                                      char_uuid, exc)
+                if session.subscriptions and not subscribed:
+                    raise RuntimeError("No requested BLE notifications available")
+                motion_chars = {"00030002-78fc-48fe-8e23-433b3a1942d0",
+                                "00030003-78fc-48fe-8e23-433b3a1942d0"}
+                if motion_chars.intersection(k.lower() for k in session.subscriptions) and not motion_chars.intersection(subscribed):
+                    raise RuntimeError("Watch motion notifications unavailable")
                 backoff = 1.0
                 self._state_cb(session, True)
                 while (handle.connected and not session.closed
