@@ -138,20 +138,30 @@ def link_energy(amps: List[np.ndarray]) -> float:
 
 def imu_features(value: Dict[str, Any]) -> Optional[Dict[str, float]]:
     """imu.window.v1 value → window features (g units)."""
-    axes = (value or {}).get("axes") or {}
-    xs, ys, zs = (np.asarray(axes.get(k) if axes.get(k) is not None else [],
-                            dtype=np.float64) for k in "xyz")
-    n = min(len(xs), len(ys), len(zs))
-    if n < 8:
+    try:
+        axes = (value or {}).get("axes") or {}
+        xs, ys, zs = (np.asarray(axes.get(k), dtype=np.float64) for k in "xyz")
+        if any(a.ndim != 1 or not np.isfinite(a).all() for a in (xs, ys, zs)):
+            return None
+        n = len(xs)
+        if n < 8 or len(ys) != n or len(zs) != n:
+            return None
+        if value.get("samples") is not None and value["samples"] != n:
+            return None
+        if not np.any(xs) and not np.any(ys) and not np.any(zs):
+            return None
+        rate = float(value.get("rate_hz"))
+        if not math.isfinite(rate) or rate <= 0:
+            return None
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return None
-    xs, ys, zs = xs[:n], ys[:n], zs[:n]
     mag = np.sqrt(xs ** 2 + ys ** 2 + zs ** 2)
     if mag.mean() > 4.0:
-        # Source is in m/s² (e.g. Android IMU), not g — normalize so the
-        # g-unit thresholds below apply to both conventions.
+        # Source is in m/s² (e.g. Android IMU), not g.
         xs, ys, zs = xs / 9.80665, ys / 9.80665, zs / 9.80665
         mag = np.sqrt(xs ** 2 + ys ** 2 + zs ** 2)
-    rate = float(value.get("rate_hz") or 10.0)
+    if not np.isfinite(mag).all():
+        return None
     dyn = mag - mag.mean()
     spec = np.abs(np.fft.rfft(dyn)) ** 2
     freqs = np.fft.rfftfreq(n, d=1.0 / max(rate, 1e-3))
@@ -488,26 +498,27 @@ class TaskModelHub:
         sector_rows = {d: [f[d][1] for f in frames] for d in SECTORS}
         sectors: Dict[str, Any] = {}
         for d in SECTORS:
-            snr = float(np.mean([f[d][0] for f in frames])) if frames else 0.0
-            row = float(np.median(sector_rows[d])) if sector_rows[d] else 0.0
-            sectors[d] = {"snr_db": round(snr, 2), "threshold_db": th[d],
-                          "margin_db": round(snr - th[d], 2),
-                          "range_m": round(self.snr.row_to_m(row), 2),
-                          "occupied": bool(frames) and snr > th[d]}
+            snr = float(np.mean([f[d][0] for f in frames])) if frames else None
+            row = float(np.median(sector_rows[d])) if sector_rows[d] else None
+            sectors[d] = {"snr_db": round(snr, 2) if snr is not None else None,
+                          "threshold_db": th[d],
+                          "margin_db": round(snr - th[d], 2) if snr is not None else None,
+                          "range_m": round(self.snr.row_to_m(row), 2) if row is not None else None,
+                          "occupied": snr > th[d] if snr is not None else None}
         r_th = float(self.cal.get("r_th_m", self.snr.max_range_m / 2.0))
-        track = self._track_summary(now)
+        track = self._track_summary(now) if frames else None
         track_zone = f"{track['sector']}_{track['band']}" if track else None
         zones: Dict[str, Any] = {}
         for z in ZONES:
             sector, band = z.split("_", 1)
             sec = sectors[sector]
-            in_band = (sec["range_m"] <= r_th) == (band == "NEAR")
-            zones[z] = {"occupied": bool(sec["occupied"] and in_band),
+            in_band = sec["range_m"] is not None and ((sec["range_m"] <= r_th) == (band == "NEAR"))
+            zones[z] = {"occupied": bool(sec["occupied"] and in_band) if frames else None,
                         "snr_db": sec["snr_db"],
                         "threshold_db": self.zone_threshold(z),
                         "sector": sector, "band": band}
             # Per-zone override applies to the sector's margin check too.
-            if self.cal.get("zone_thresholds") and z in self.cal["zone_thresholds"]:
+            if frames and self.cal.get("zone_thresholds") and z in self.cal["zone_thresholds"]:
                 zones[z]["occupied"] = bool(frames and in_band and sec["snr_db"] > zones[z]["threshold_db"])
             # A confirmed tracker position outranks SNR banding: the person
             # is exactly where the track says, not wherever noise peaked.
@@ -521,7 +532,8 @@ class TaskModelHub:
                 "fov_deg": float(self._sensing_cfg().get("fov_deg", 120.0)),
                 "sector_edge_deg": self.snr.theta_s,
                 "track": track,
-                "presence": presence.get("label"), "zone": zone_pred.get("label"),
+                "presence": presence.get("label") if frames else None,
+                "zone": zone_pred.get("label") if frames else None,
                 "active": dict(self.active)}
 
     def sensing_history(self, window_s: float = 3600.0) -> Dict[str, Any]:
@@ -784,8 +796,11 @@ class TaskModelHub:
         pred = self._run_activity("fused", f, now)
         pred["meta"]["sources"] = sorted(subjects)
         pred["meta"]["fusion"] = "mean"
-        # Confidence gets a small boost — two sensors agreeing.
-        pred["confidence"] = round(min(1.0, pred.get("confidence", 0.0) + 0.1), 3)
+        # Agreement is not implied by having multiple sources: only
+        # strengthen a prediction if every source independently agrees.
+        labels = [self.latest.get(f"activity:{s}", {}).get("label") for s in subjects]
+        if all(label == pred["label"] for label in labels):
+            pred["confidence"] = round(min(1.0, pred.get("confidence", 0.0) + 0.1), 3)
         return pred
 
     def _rules(self) -> Dict[str, float]:

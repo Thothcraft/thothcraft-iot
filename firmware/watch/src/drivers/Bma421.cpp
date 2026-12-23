@@ -43,12 +43,17 @@ Bma421::Bma421(TwiMaster& twiMaster, uint8_t twiAddress) : twiMaster {twiMaster}
 }
 
 void Bma421::Init() {
-  if (not isResetOk)
-    return; // Call SoftReset (and reset TWI device) first!
+  isOk = false;
+  if (not isResetOk) {
+    NRF_LOG_WARNING("BMA4 reset incomplete");
+    return;
+  }
 
   auto ret = bma423_init(&bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma423_init failed: %d", ret);
     return;
+  }
 
   switch (bma.chip_id) {
     case BMA423_CHIP_ID:
@@ -63,33 +68,46 @@ void Bma421::Init() {
   }
 
   ret = bma423_write_config_file(&bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma423_write_config_file failed: %d", ret);
     return;
+  }
 
   ret = bma4_set_interrupt_mode(BMA4_LATCH_MODE, &bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma4_set_interrupt_mode failed: %d", ret);
     return;
+  }
 
   ret = bma423_feature_enable(BMA423_STEP_CNTR, 1, &bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma423_feature_enable failed: %d", ret);
     return;
+  }
 
   ret = bma423_step_detector_enable(0, &bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma423_step_detector_enable failed: %d", ret);
     return;
+  }
 
   ret = bma4_set_accel_enable(1, &bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma4_set_accel_enable failed: %d", ret);
     return;
+  }
 
   accel_conf.odr = BMA4_OUTPUT_DATA_RATE_100HZ;
   accel_conf.range = BMA4_ACCEL_RANGE_2G;
   accel_conf.bandwidth = BMA4_ACCEL_NORMAL_AVG4;
   accel_conf.perf_mode = BMA4_CIC_AVG_MODE;
   ret = bma4_set_accel_config(&accel_conf, &bma);
-  if (ret != BMA4_OK)
+  if (ret != BMA4_OK) {
+    NRF_LOG_WARNING("BMA4 bma4_set_accel_config failed: %d", ret);
     return;
+  }
 
+  readFailures = 0;
   isOk = true;
 }
 
@@ -111,9 +129,15 @@ Bma421::Values Bma421::Process() {
     return {};
   struct bma4_accel rawData;
   struct bma4_accel data;
-  if (bma4_read_accel_xyz(&rawData, &bma) != BMA4_OK) {
+  const auto ret = bma4_read_accel_xyz(&rawData, &bma);
+  if (ret != BMA4_OK || (rawData.x == 0 && rawData.y == 0 && rawData.z == 0)) {
+    if (++readFailures >= 5) {
+      NRF_LOG_WARNING("BMA4 invalid motion, status %d; recovery pending", ret);
+      isOk = false;
+    }
     return {};
   }
+  readFailures = 0;
 
   // Scale the measured ADC counts to units of 'binary milli-g'
   // where 1g = 1024 'binary milli-g' units.
@@ -124,10 +148,10 @@ Bma421::Values Bma421::Process() {
   data.z = 1024 * rawData.z / accelScaleFactors[accel_conf.range];
 
   uint32_t steps = 0;
-  bma423_step_counter_output(&steps, &bma);
+  const bool stepsValid = bma423_step_counter_output(&steps, &bma) == BMA4_OK;
 
   // X and Y axis are swapped because of the way the sensor is mounted in the PineTime
-  return {steps, data.y, data.x, data.z};
+  return {steps, data.y, data.x, data.z, true, stepsValid};
 }
 
 bool Bma421::IsOk() const {
@@ -139,10 +163,14 @@ void Bma421::ResetStepCounter() {
 }
 
 void Bma421::SoftReset() {
+  isOk = false;
+  isResetOk = false;
   auto ret = bma4_soft_reset(&bma);
   if (ret == BMA4_OK) {
     isResetOk = true;
-    nrf_delay_ms(1);
+    nrf_delay_ms(2);
+  } else {
+    NRF_LOG_WARNING("BMA4 soft reset failed: %d", ret);
   }
 }
 

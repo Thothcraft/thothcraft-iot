@@ -444,9 +444,21 @@ void SystemTask::UpdateMotion() {
   // Unconditionally update motion
   // Reading steps/motion characteristics must return up to date information even when not subscribed to notifications
 
-  auto motionValues = motionSensor.Process();
-
-  motionController.Update(motionValues.x, motionValues.y, motionValues.z, motionValues.steps);
+  // I2C transactions already serialize and recover the peripheral. Avoid
+  // reinitializing the shared TWIM while the display task may be using it.
+  if (!motionSensor.IsOk() && xTaskGetTickCount() - lastMotionRecovery >= pdMS_TO_TICKS(10000)) {
+    lastMotionRecovery = xTaskGetTickCount();
+    motionSensor.SoftReset();
+    motionSensor.Init();
+    motionController.Init(motionSensor.DeviceType());
+  }
+  const auto motionValues = motionSensor.Process();
+  if (!motionValues.valid) {
+    motionController.Invalidate();
+    return;
+  }
+  motionController.Update(motionValues.x, motionValues.y, motionValues.z,
+                          motionValues.stepsValid ? motionValues.steps : motionController.NbSteps());
 
   if (settingsController.GetNotificationStatus() != Controllers::Settings::Notification::Sleep) {
     if ((settingsController.isWakeUpModeOn(Pinetime::Controllers::Settings::WakeUpMode::RaiseWrist) &&

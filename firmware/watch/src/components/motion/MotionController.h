@@ -29,6 +29,9 @@ namespace Pinetime {
 
       void Update(int16_t x, int16_t y, int16_t z, uint32_t nbSteps);
 
+      void Invalidate() { validSample = false; }
+      bool HasValidSample() const { return validSample; }
+
       int16_t X() const {
         return xHistory[0];
       }
@@ -82,6 +85,7 @@ namespace Pinetime {
         nbSteps[static_cast<std::underlying_type_t<Days>>(day)] = steps;
       }
 
+      bool validSample = false;
       TickType_t lastTime = 0;
       TickType_t time = 0;
 

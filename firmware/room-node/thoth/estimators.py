@@ -57,10 +57,14 @@ class _State:
               ts: float) -> bool:
         """Bump the version only on real transitions — consumers use it
         to detect change, so heartbeats must not churn it."""
+        if ts < self.ts:
+            return False
         if self.value == value:
+            changed = self.confidence != confidence
+            self.confidence = confidence
             self.ts = ts
             self.evidence_ids = evidence
-            return False
+            return changed
         self.value = value
         self.confidence = confidence
         self.evidence_ids = evidence
@@ -167,6 +171,8 @@ class EstimatorHub:
         with self._lock:
             self._eval_occupancy(now, changed)
             self._eval_zone(now, changed)
+            for subject in list(self._imu_windows):
+                self._eval_motion(subject, now, changed)
         return changed
 
     # -- estimators ---------------------------------------------------------------
@@ -248,21 +254,32 @@ class EstimatorHub:
                      ) -> None:
         """imu.window.v1 → stationary|moving from per-axis variance,
         partitioned per subject — never mix windows across people."""
-        windows = list(self._imu_windows.get(subject, ()))[-4:]
+        windows = [w for w in self._imu_windows.get(subject, ())
+                   if 0 <= now - w[0] <= 10.0][-4:]
         variances: List[float] = []
         evidence: List[str] = []
         for ts, oid, value in windows:
-            axes = (value or {}).get("axes") or {}
-            xs = axes.get("x") or []
-            ys = axes.get("y") or []
-            zs = axes.get("z") or []
+            try:
+                axes = (value or {}).get("axes") or {}
+                xs, ys, zs = [list(map(float, axes.get(k, []))) for k in "xyz"]
+                if len(xs) < 4 or len(xs) != len(ys) or len(xs) != len(zs):
+                    continue
+                if value.get("samples") is not None and value["samples"] != len(xs):
+                    continue
+                if not all(math.isfinite(v) for arr in (xs, ys, zs) for v in arr):
+                    continue
+                if not any(v != 0 for arr in (xs, ys, zs) for v in arr):
+                    continue
+            except (TypeError, ValueError, OverflowError, AttributeError):
+                continue
             for arr in (xs, ys, zs):
-                if len(arr) >= 4:
-                    mean = sum(arr) / len(arr)
-                    variances.append(
-                        sum((v - mean) ** 2 for v in arr) / len(arr))
+                mean = sum(arr) / len(arr)
+                variances.append(sum((v - mean) ** 2 for v in arr) / len(arr))
             evidence.append(oid)
         if not variances:
+            st = self._motion_states.get(subject)
+            if st and st.apply({"motion": "unknown", "subject": subject}, 0.0, [], now) and changed is not None:
+                changed.append(st.to_dict())
             return
         var = sum(variances) / len(variances)
         moving = var > 0.02    # g² threshold — resting wrist ≈ 0.001–0.01

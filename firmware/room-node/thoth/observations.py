@@ -195,6 +195,7 @@ class ObservationSpool:
         self._lock = threading.Lock()
         self._pending: Deque[Dict[str, Any]] = deque()
         self._dropped = 0
+        self._drop_marker: Optional[Dict[str, Any]] = None
         self._bytes_appended = 0
         self._load()
 
@@ -212,6 +213,9 @@ class ObservationSpool:
                         item = json.loads(line)
                     except ValueError:
                         continue
+                    if item.get("schema") == "observation.dropped.v1" and item.get("source_id") == "node:spool":
+                        self._drop_marker = item
+                        continue
                     self._pending.append(item)
                     while len(self._pending) > self.mem_max:
                         self._pending.popleft()
@@ -226,7 +230,8 @@ class ObservationSpool:
         tmp = self.path.with_suffix(".tmp")
         try:
             with tmp.open("w", encoding="utf-8") as fh:
-                for item in self._pending:
+                items = ([self._drop_marker] if self._drop_marker else []) + list(self._pending)
+                for item in items:
                     fh.write(json.dumps(item, separators=(",", ":")))
                     fh.write("\n")
             tmp.replace(self.path)
@@ -268,19 +273,17 @@ class ObservationSpool:
     def pending(self, limit: int = BATCH_MAX_ITEMS) -> List[Dict[str, Any]]:
         """Oldest-first view of pending items (peek — nothing removed)."""
         with self._lock:
-            items = list(self._pending)[:limit]
-        out: List[Dict[str, Any]] = []
-        if self._dropped:
-            marker = Observation(
-                schema="observation.dropped.v1",
-                source_id="node:spool",
-                value={"dropped": self._dropped,
-                       "reason": "spool_overflow"}).validate().to_dict()
-            out.append(marker)
-            with self._lock:
+            if self._dropped and self._drop_marker is None:
+                self._drop_marker = Observation(
+                    schema="observation.dropped.v1",
+                    source_id="node:spool",
+                    value={"dropped": self._dropped,
+                           "reason": "spool_overflow"}).validate().to_dict()
                 self._dropped = 0
-        out.extend(items)
-        return out[:limit]
+                self._rewrite()
+            out = [self._drop_marker] if self._drop_marker else []
+            out.extend(list(self._pending)[:limit])
+            return out[:limit]
 
     def ack(self, observation_ids: Iterable[str]) -> int:
         """Remove delivered items. Returns count acked."""
@@ -294,6 +297,9 @@ class ObservationSpool:
                  if i.get("observation_id") not in ids),
                 maxlen=self.mem_max)
             removed = before - len(self._pending)
+            if self._drop_marker and self._drop_marker["observation_id"] in ids:
+                self._drop_marker = None
+                removed += 1
             if removed:
                 self._rewrite()
         return removed
@@ -303,6 +309,8 @@ class ObservationSpool:
         mid-send). Bounded the same way as ``append``."""
         with self._lock:
             for item in reversed(list(items)):
+                if self._drop_marker and item.get("observation_id") == self._drop_marker["observation_id"]:
+                    continue
                 self._pending.appendleft(dict(item))
             while len(self._pending) > self.mem_max:
                 self._pending.pop()
@@ -311,7 +319,7 @@ class ObservationSpool:
 
     def __len__(self) -> int:
         with self._lock:
-            return len(self._pending)
+            return len(self._pending) + int(bool(self._drop_marker or self._dropped))
 
 
 __all__ = [
