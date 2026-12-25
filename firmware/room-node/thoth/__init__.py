@@ -10,4 +10,4 @@ secure, remotely manageable sensing and inference node built on Whispy.
     thoth doctor          # diagnostics
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
