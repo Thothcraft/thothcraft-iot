@@ -693,6 +693,24 @@ class _Handler(BaseHTTPRequestHandler):
             return
         body = self._body()
         d = self.daemon
+        if path == "/api/v1/localization":
+            import http.client
+            import socket
+            conn = http.client.HTTPConnection("localhost", timeout=3)
+            try:
+                conn.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                conn.sock.settimeout(3)
+                conn.sock.connect("/run/thoth-location/api")
+                conn.request("POST", "/location", json.dumps(body), {"Content-Type":"application/json"})
+                response = conn.getresponse()
+                result = json.loads(response.read())
+                if response.status != 200:
+                    result = {"error": result.get("detail", "Localization failed")}
+                return self._json(response.status, result)
+            except (OSError, ValueError, http.client.HTTPException):
+                return self._json(503, {"error":"Localization service unavailable"})
+            finally:
+                conn.close()
         if path.startswith("/api/sensors/") and path.endswith("/start"):
             sensor_id = path[len("/api/sensors/"):-len("/start")]
             if not d.start_live_stream(sensor_id):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "thoth-node"
-version = "0.1.0"
+version = "0.1.1"
 description = "Thoth — the ThothCraft installable node application (daemon + CLI on Whispy)"
 readme = "README.md"
 requires-python = ">=3.10"

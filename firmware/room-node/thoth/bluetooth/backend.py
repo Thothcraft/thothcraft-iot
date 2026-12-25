@@ -108,7 +108,10 @@ class BleakBackend:
                 addr_type=str(addr_type).lower()
                     if str(addr_type).lower() in ("public", "random")
                     else "anonymous",
-                name=adv_data.local_name or device.name or None,
+                name=("TC-App-Relay" if
+                      (getattr(adv_data, "manufacturer_data", {}) or {}).get(65535) == b"TC1"
+                      and "a0630100-01c4-4d1e-9b2f-0011778899aa" in (adv_data.service_uuids or [])
+                      else adv_data.local_name or device.name or None),
                 service_uuids=list(adv_data.service_uuids or []),
             )
             on_adv(adv)
