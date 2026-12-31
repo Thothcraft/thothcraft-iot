@@ -2,6 +2,7 @@
 
 #include <lvgl/lvgl.h>
 #include <cstdio>
+#include "components/ble/CompanionStyle.h"
 
 #include "displayapp/screens/NotificationIcon.h"
 #include "displayapp/screens/Symbols.h"
@@ -123,6 +124,42 @@ WatchFaceThothcraft::~WatchFaceThothcraft() {
 
 void WatchFaceThothcraft::Refresh() {
   statusIcons.Update();
+  const auto style = Pinetime::Controllers::CompanionStyle::value.load();
+  const auto tint = lv_color_hex(Pinetime::Controllers::CompanionStyle::Color(style));
+  if (lastStyle != style) {
+    lastStyle = style;
+    const auto mode = (style >> 16) & 3;
+    lv_label_set_text_static(brand, mode == 2 ? "LIVING CITY" : "THOTHCRAFT");
+    lv_obj_realign(brand);
+    lv_obj_set_hidden(hex, mode == 1);
+    lv_obj_set_hidden(core, mode != 0);
+    lv_obj_set_hidden(ridge1, mode != 0);
+    lv_obj_set_hidden(ridge2, mode != 0);
+    lv_obj_set_hidden(ridge3, mode != 0);
+    if (mode != 1) {
+      if (mode == 2) {
+        hexPoints[0] = {cx - 36, cy + 20};
+        hexPoints[1] = {cx, cy - 24};
+        hexPoints[2] = {cx + 36, cy + 20};
+        hexPoints[3] = hexPoints[0];
+        hexPoints[4] = {cx + 10, cy + 20};
+        hexPoints[5] = hexPoints[1];
+      } else {
+        hexPoints[0] = {cx, cy - 28};
+        hexPoints[1] = {cx + 24, cy - 14};
+        hexPoints[2] = {cx + 24, cy + 14};
+        hexPoints[3] = {cx, cy + 28};
+        hexPoints[4] = {cx - 24, cy + 14};
+        hexPoints[5] = {cx - 24, cy - 14};
+        hexPoints[6] = hexPoints[0];
+      }
+      lv_line_set_points(hex, hexPoints, mode == 2 ? 6 : 7);
+    }
+    lv_obj_set_style_local_line_color(hex, LV_LINE_PART_MAIN, LV_STATE_DEFAULT, tint);
+    lv_obj_set_style_local_text_color(label_time, LV_LABEL_PART_MAIN, LV_STATE_DEFAULT, tint);
+    lv_obj_set_style_local_text_color(notificationIcon, LV_LABEL_PART_MAIN, LV_STATE_DEFAULT, tint);
+    lv_obj_align(brand, nullptr, LV_ALIGN_IN_TOP_MID, 0, mode == 1 ? 62 : 84);
+  }
 
   notificationState = notificationManager.AreNewNotificationsAvailable();
   if (notificationState.IsUpdated()) {

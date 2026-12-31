@@ -38,15 +38,20 @@ def esp32_serial_ports() -> List[str]:
     enumeration filtered to known USB vendor IDs."""
     import glob
     import os
+    coordinator = os.getenv("THOTH_ZIGBEE_PORT")
+
+    def available(port):
+        return not coordinator or os.path.realpath(port) != os.path.realpath(coordinator)
+
     ports = sorted(glob.glob("/dev/ttyACM*") + glob.glob("/dev/ttyUSB*"))
     if ports or os.name != "nt":
-        return ports
+        return [port for port in ports if available(port)]
     try:
         from serial.tools import list_ports
     except Exception:
         return []
     return sorted(p.device for p in list_ports.comports()
-                  if p.device and (p.vid or 0) in _ESP32_USB_VIDS)
+                  if p.device and available(p.device) and (p.vid or 0) in _ESP32_USB_VIDS)
 
 
 def esp32_write_line(port: str, line: str,
