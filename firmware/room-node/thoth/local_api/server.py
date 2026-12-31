@@ -511,6 +511,11 @@ class _Handler(BaseHTTPRequestHandler):
                               else {"boards": []})
         if path == "/api/v1/sources/conformance":
             return self._json(200, d.source_conformance())
+        if path == "/api/v1/appliances":
+            from thoth.appliances import dispatch
+            if not self.server.token:
+                return self._json(403, {"error": "Set a local API token first"})
+            return self._json(*dispatch({}, inventory=True))
         if path == "/api/v1/ble/devices":
             return self._json(200, d.ble_known())
         if path == "/api/v1/entities":
@@ -854,6 +859,11 @@ class _Handler(BaseHTTPRequestHandler):
             if not isinstance(body.get("zone"), str) or not body["zone"]:
                 return self._json(400, {"error": "zone required"})
             return self._json(200, d.calibrate_zone(body["zone"]))
+        if path == "/api/v1/appliances":
+            from thoth.appliances import dispatch
+            if not self.server.token:
+                return self._json(403, {"error": "Set a local API token first"})
+            return self._json(*dispatch(body))
         if path == "/api/v1/ble/enroll":
             # {address, kind?, name?, person?} → enrolled device:uuid
             if not isinstance(body.get("address"), str) \

@@ -3,6 +3,7 @@
 #include <lvgl/lvgl.h>
 #include <functional>
 #include <algorithm>
+#include "components/ble/CompanionStyle.h"
 #include "components/settings/Settings.h"
 
 using namespace Pinetime::Applications::Screens;
@@ -32,7 +33,20 @@ ApplicationList::ApplicationList(DisplayApp* app,
     alarmController {alarmController},
     dateTimeController {dateTimeController},
     filesystem {filesystem},
-    apps {std::move(apps)},
+    apps {[&apps] {
+      // Move favorite built-ins to the first page without hiding other apps.
+      const auto bits = Pinetime::Controllers::CompanionStyle::value.load() >> 24;
+      constexpr Apps shortcuts[] = {Apps::Timer, Apps::Alarm, Apps::Steps, Apps::Music, Apps::StopWatch, Apps::Weather};
+      auto next = apps.begin();
+      for (unsigned i = 0; i < 6; ++i) {
+        if ((bits & (1u << i)) == 0) continue;
+        auto found = std::find_if(next, apps.end(), [=](auto entry) { return entry.application == shortcuts[i]; });
+        if (found == apps.end()) continue;
+        std::rotate(next, found, found + 1);
+        ++next;
+      }
+      return apps;
+    }()},
     screens {app, settingsController.GetAppMenu(), CreateScreenList(), Screens::ScreenListModes::UpDown} {
 }
 

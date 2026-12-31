@@ -2,6 +2,7 @@
 #include "components/motion/MotionController.h"
 #include "components/ble/NimbleController.h"
 #include <nrf_log.h>
+#include "components/ble/CompanionStyle.h"
 #include <FreeRTOS.h>
 #include <task.h>
 
@@ -23,6 +24,7 @@ namespace {
   constexpr ble_uuid128_t stepCountCharUuid {CharUuid(0x01, 0x00)};
   constexpr ble_uuid128_t motionValuesCharUuid {CharUuid(0x02, 0x00)};
   // thoth-fork: 00030003 - x/y/z int16 + tick_ms uint32 + seq uint8
+  constexpr ble_uuid128_t styleUuid {CharUuid(0x04, 0x00)};
   constexpr ble_uuid128_t motionStampedCharUuid {CharUuid(0x03, 0x00)};
 
   int MotionServiceCallback(uint16_t /*conn_handle*/, uint16_t attr_handle, struct ble_gatt_access_ctxt* ctxt, void* arg) {
@@ -50,6 +52,11 @@ MotionService::MotionService(NimbleController& nimble, Controllers::MotionContro
                                .arg = this,
                                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
                                .val_handle = &motionStampedHandle},
+                              {.uuid = &styleUuid.u,
+                               .access_cb = MotionServiceCallback,
+                               .arg = this,
+                               .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC,
+                               .val_handle = &styleHandle},
                               {0}},
     serviceDefinition {
       {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &motionServiceUuid.u, .characteristics = characteristicDefinition},
@@ -69,6 +76,13 @@ void MotionService::Init() {
 }
 
 int MotionService::OnStepCountRequested(uint16_t attributeHandle, ble_gatt_access_ctxt* context) {
+  if (attributeHandle == styleHandle) {
+    uint8_t packet[5];
+    if (OS_MBUF_PKTLEN(context->om) != sizeof(packet) ||
+        os_mbuf_copydata(context->om, 0, sizeof(packet), packet) != 0 ||
+        !CompanionStyle::Apply(packet, sizeof(packet))) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    return 0;
+  }
   if (attributeHandle == stepCountHandle) {
     NRF_LOG_INFO("Motion-stepcount : handle = %d", stepCountHandle);
     uint32_t buffer = motionController.NbSteps();

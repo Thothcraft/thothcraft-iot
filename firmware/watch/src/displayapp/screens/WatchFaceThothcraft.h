@@ -46,6 +46,7 @@ namespace Pinetime {
         Utility::DirtyValue<bool> notificationState {};
         Utility::DirtyValue<bool> linked {};
 
+        uint32_t lastStyle = 0xffffffff;
         lv_point_t hexPoints[7];
         lv_point_t ridgeA[2];
         lv_point_t ridgeB[2];

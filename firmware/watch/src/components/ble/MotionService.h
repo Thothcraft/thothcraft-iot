@@ -33,9 +33,10 @@ namespace Pinetime {
       NimbleController& nimble;
       Controllers::MotionController& motionController;
 
-      struct ble_gatt_chr_def characteristicDefinition[4];
+      struct ble_gatt_chr_def characteristicDefinition[5];
       struct ble_gatt_svc_def serviceDefinition[2];
 
+      uint16_t styleHandle;
       uint16_t stepCountHandle;
       uint16_t motionValuesHandle;
       // thoth-fork: timestamped+sequenced raw-motion characteristic

@@ -63,3 +63,13 @@ Wi-Fi credentials **over BLE from room1**, never from the phone.
   `/v1/local/compute-link` for the reverse direction.
 - `a0630102` notifications on the brain carry the same JSON state shape
   room1 exposes for phone commissioning.
+
+## PineTime companion settings
+
+Encrypted write on `00030004-78fc-48fe-8e23-433b3a1942d0` in the existing
+motion service. Exactly five bytes carry version 1, layout (0 Cell, 1 Digital,
+2 City), RGB565 little-endian and a six-bit launcher favorites mask (Timer,
+Alarm, Steps, Music, Stopwatch, Weather in ascending bit order). The phone
+restores Edge Brain preferences after reconnect. The launcher moves favorites
+first when reopened. Other apps remain available. The phone sends selected
+alerts over the existing Alert Notification Service. The watch has no microphone.
