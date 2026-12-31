@@ -11,6 +11,9 @@ from thoth.settings import ConfigStore
 
 @pytest.fixture
 def tmp_home(tmp_path, monkeypatch):
+    # The test daemon must never query the host's public IP on startup.
+    monkeypatch.setattr(pytest.importorskip("whispy.geo"), "public_geo",
+                        lambda *args, **kwargs: None)
     monkeypatch.setenv("THOTH_HOME", str(tmp_path))
     return tmp_path
 
